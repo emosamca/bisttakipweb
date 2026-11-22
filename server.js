@@ -3313,6 +3313,26 @@ app.post('/api/funds/reset', requireAuth, async (req, res) => {
 });
 
 // ---- Statik dosyalar ----
+// index.html'de app.js/styles.css adreslerine degisiklik zamanina gore surum eki (?v=...) eklenir.
+// Cloudflare tarayici onbellegini (max-age) kendisi uzatsa da dosya degisince adres degisir, yenisi iner.
+const PUBLIC_DIR = path.join(__dirname, 'public');
+function assetVersion(file) {
+  try {
+    return Math.floor(fs.statSync(path.join(PUBLIC_DIR, file)).mtimeMs).toString(36);
+  } catch {
+    return '0';
+  }
+}
+app.get(['/', '/index.html'], (req, res, next) => {
+  fs.readFile(path.join(PUBLIC_DIR, 'index.html'), 'utf8', (err, html) => {
+    if (err) return next(err);
+    const out = html
+      .replace('href="styles.css"', `href="styles.css?v=${assetVersion('styles.css')}"`)
+      .replace('src="app.js"', `src="app.js?v=${assetVersion('app.js')}"`);
+    res.set('Cache-Control', 'no-cache').type('html').send(out);
+  });
+});
+
 // no-cache: tarayici her seferinde dogrulasin (eski app.js/styles.css takilmasin)
 app.use(
   express.static(path.join(__dirname, 'public'), {
