@@ -2889,7 +2889,10 @@ function usRenderPurchases() {
         <td class="num${isW ? ' neg' : ''}">${isW ? '−' : ''}${num(Math.abs(r.quantity))}</td>
         <td class="num">${usd(r.price)}</td>
         <td class="num${isW ? ' neg' : ''}">${isW ? '−' : ''}${usd(Math.abs(r.total))}</td>
-        <td class="num">${r.usdtry ? num(r.usdtry) : '—'}</td>
+        <td class="num">${isW
+          // satista usdtry piyasa kuru degil, TL maliyeti $ maliyetle ayni oranda dusuren teknik orandir
+          ? '<span title="TL maliyet, $ maliyetle aynı oranda düşüldü (piyasa kuru değil)">—</span>'
+          : r.usdtry ? num(r.usdtry) : '—'}</td>
         <td class="num${isW ? ' neg' : ''}">${costTry != null ? (isW ? '−' : '') + tl(Math.abs(costTry)) : '—'}</td>
         <td><span class="tag ${isW ? 'withdraw' : r.source}">${isW ? 'Satış' : srcLabel(r.source)}</span></td>
         <td><div class="row-actions">
