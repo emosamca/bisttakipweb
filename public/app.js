@@ -481,57 +481,136 @@ $('purchaseForm').addEventListener('submit', async (e) => {
   }
 });
 
-// ---- Çekim (satış) modalı ----
-// Çekim miktarı güncel ortalama maliyetle TL'ye çevrilip o oranda maliyetten
-// düşülür (sunucu tarafında); komisyon alınmaz. Hisse secimi, zaten sahip
-// olunan hisselerle sinirli (serbest metin degil).
-function populateWithdrawSymbols(selected) {
-  const sel = $('wSymbol');
-  const symbols = Object.keys(holdingsByCode).filter((s) => holdingsByCode[s].quantity > 0);
+// ---- Satış ortak yardimcilari (BIST + ABD) ----
+// Sunucudaki planSale ile ayni mantik: eldeki adede cok yakin satis tamami sayilir.
+const SALE_QTY_TOLERANCE = 1e-4;
+
+// Satilabilir bakiye ve net maliyet; duzenlenen satis kendi adet/maliyetini geri ekler.
+function saleBase(h, editRow) {
+  const qty = (h ? Number(h.quantity) : 0) - (editRow ? Number(editRow.quantity) : 0);
+  const costBasis = (h ? Number(h.costBasis) : 0) - (editRow ? Number(editRow.total) : 0);
+  return { available: qty, costBasis, avgCost: qty > 0 ? costBasis / qty : 0 };
+}
+
+function saleCost(base, qty) {
+  if (!(base.available > 0) || !(qty > 0)) return 0;
+  return qty >= base.available - SALE_QTY_TOLERANCE ? base.costBasis : qty * base.avgCost;
+}
+
+// Sahip olunan hisseler (+ duzenlenen satisin hissesi, tamami satilmis olsa da)
+function fillSaleSymbols(sel, byCode, selected) {
+  const symbols = Object.keys(byCode).filter((s) => byCode[s].quantity > 0);
+  if (selected && !symbols.includes(selected)) symbols.push(selected);
   sel.innerHTML = symbols.length
     ? symbols.map((s) => `<option value="${esc(s)}">${esc(s)}</option>`).join('')
     : '<option value="">(hisse yok)</option>';
-  if (selected && symbols.includes(selected)) sel.value = selected;
+  if (selected) sel.value = selected;
+}
+
+function pnlHtml(v, fmt) {
+  const cls = v > 0.004 ? 'pos' : v < -0.004 ? 'neg' : '';
+  return `<span class="${cls}">${v > 0.004 ? '+' : ''}${fmt(v)}</span>`;
+}
+
+// ---- BIST Satış modalı ----
+function bistSaleEditRow() {
+  const id = $('wId').value;
+  return id ? purchaseCache.find((x) => x.id == id) || null : null;
 }
 
 function updateWithdrawInfo() {
   const sym = $('wSymbol').value;
   const box = $('wBalanceInfo');
-  const h = holdingsByCode[sym];
-  const editId = $('wId').value;
-  // Duzenlenen cekim, kendi tuttugu miktari bakiyeye geri eklemis gibi gosterilir
-  const editOldQty = editId ? Number((purchaseCache.find((x) => x.id == editId) || {}).quantity || 0) : 0;
-  const available = (h ? h.quantity : 0) - editOldQty; // editOldQty negatif, cikarma geri ekler
-  if (!h || available <= 0) {
+  const base = saleBase(holdingsByCode[sym], bistSaleEditRow());
+  if (!(base.available > 0)) {
     box.classList.remove('has-data');
-    box.innerHTML = sym ? `<strong>${esc(sym)}</strong> — çekilebilir bakiye yok.` : 'Çekilebilecek hisse yok.';
-    return;
+    box.innerHTML = sym ? `<strong>${esc(sym)}</strong> — satılabilir bakiye yok.` : 'Satılabilecek hisse yok.';
+  } else {
+    box.classList.add('has-data');
+    box.innerHTML = `<strong>${esc(sym)}</strong> — mevcut bakiye: <strong>${num(base.available)}</strong>, net ort. maliyet <strong>${tl(base.avgCost)}</strong>`;
   }
-  box.classList.add('has-data');
-  box.innerHTML = `<strong>${esc(sym)}</strong> — mevcut bakiye: <strong>${num(available)}</strong>, ort. maliyet <strong>${tl(h.avgCost)}</strong>`;
+  updateWithdrawCalc();
+}
+
+function updateWithdrawCalc() {
+  const base = saleBase(holdingsByCode[$('wSymbol').value], bistSaleEditRow());
+  const qty = Number($('wQty').value) || 0;
+  const price = Number($('wPrice').value) || 0;
+  const comm = Number($('wCommission').value) || 0;
+  const bsmv = Number($('wBsmv').value) || 0;
+  const gross = qty * price;
+  const commission = (gross * comm) / 100;
+  const fees = commission + (commission * bsmv) / 100;
+  const proceeds = gross - fees;
+  const cost = saleCost(base, qty);
+  $('wGross').textContent = tl(gross);
+  $('wFees').textContent = tl(fees);
+  $('wProceeds').textContent = tl(proceeds);
+  $('wCost').textContent = tl(cost);
+  $('wPnl').innerHTML = qty > 0 && price > 0 ? pnlHtml(proceeds - cost, tl) : tl(0);
+}
+
+// Satis fiyati: o gunun kapanisini getir (kullanici elle yazmadiysa)
+let wPriceManual = false;
+async function maybeAutofillSalePrice() {
+  if (wPriceManual) return;
+  const symbol = $('wSymbol').value;
+  const date = $('wDate').value;
+  if (!symbol || !date) return;
+  try {
+    const r = await api(`/api/price-on?symbol=${encodeURIComponent(symbol)}&date=${date}`);
+    if (wPriceManual) return;
+    if (r && r.close != null) {
+      $('wPrice').value = r.close;
+      updateWithdrawCalc();
+    }
+  } catch (_) {}
 }
 
 function openWithdrawModal(row) {
   $('withdrawForm').reset();
   $('wError').classList.add('hidden');
   if (row) {
-    $('withdrawTitle').textContent = 'Çekim (Satış) Düzenle';
+    $('withdrawTitle').textContent = 'Satış Düzenle';
     $('wId').value = row.id;
     $('wDate').value = row.trade_date.slice(0, 10);
-    populateWithdrawSymbols(row.symbol);
+    fillSaleSymbols($('wSymbol'), holdingsByCode, row.symbol);
     $('wQty').value = Math.abs(row.quantity);
+    $('wPrice').value = Number(row.price);
+    $('wCommission').value = Number(row.commission_rate) || '';
+    $('wBsmv').value = Number(row.bsmv_rate) || '';
+    wPriceManual = true;
   } else {
-    $('withdrawTitle').textContent = 'Çekim (Satış) Ekle';
+    $('withdrawTitle').textContent = 'Satış Ekle';
     $('wId').value = '';
     $('wDate').value = todayStr();
-    populateWithdrawSymbols();
+    fillSaleSymbols($('wSymbol'), holdingsByCode);
+    // alimdaki son komisyon/BSMV oranlari
+    $('wCommission').value = localStorage.getItem('lastCommission') || '';
+    $('wBsmv').value = localStorage.getItem('lastBsmv') || '';
+    wPriceManual = false;
+    maybeAutofillSalePrice();
   }
   updateWithdrawInfo();
   openModal('withdrawModal');
   focusDate('wDate');
 }
 $('openWithdraw').addEventListener('click', () => openWithdrawModal(null));
-$('wSymbol').addEventListener('change', updateWithdrawInfo);
+$('wSymbol').addEventListener('change', () => {
+  updateWithdrawInfo();
+  maybeAutofillSalePrice();
+});
+$('wDate').addEventListener('change', maybeAutofillSalePrice);
+$('wPrice').addEventListener('input', () => {
+  wPriceManual = true;
+  updateWithdrawCalc();
+});
+['wQty', 'wCommission', 'wBsmv'].forEach((id) => $(id).addEventListener('input', updateWithdrawCalc));
+$('wAll').addEventListener('click', () => {
+  const base = saleBase(holdingsByCode[$('wSymbol').value], bistSaleEditRow());
+  if (base.available > 0) $('wQty').value = base.available;
+  updateWithdrawCalc();
+});
 
 $('withdrawForm').addEventListener('submit', async (e) => {
   e.preventDefault();
@@ -542,6 +621,9 @@ $('withdrawForm').addEventListener('submit', async (e) => {
     trade_date: $('wDate').value,
     symbol: $('wSymbol').value,
     quantity: $('wQty').value,
+    price: $('wPrice').value,
+    commission_rate: $('wCommission').value || 0,
+    bsmv_rate: $('wBsmv').value || 0,
   });
   try {
     await api(id ? `/api/purchases/withdrawals/${id}` : '/api/purchases/withdrawals', { method: id ? 'PUT' : 'POST', body });
@@ -1421,7 +1503,7 @@ let holdingsByCode = {};
 async function loadSummary() {
   const s = await api('/api/summary');
   holdingsByCode = {};
-  s.holdings.forEach((h) => (holdingsByCode[h.symbol] = { quantity: h.quantity, avgCost: h.avgCost }));
+  s.holdings.forEach((h) => (holdingsByCode[h.symbol] = { quantity: h.quantity, avgCost: h.avgCost, costBasis: h.costBasis }));
   currentCash = s.cash;
   $('cardCash').textContent = tl(s.cash);
   $('cardCash').className = 'card-value' + (s.cash < 0 ? ' neg' : '');
@@ -1527,7 +1609,11 @@ function renderPurchases() {
     return;
   }
   // filtrelenmis toplam (tum sayfalar)
-  const fee = (r) => Number(r.total) - Number(r.quantity) * Number(r.price);
+  // Satista price = satis fiyati; masraf = satis tutari * kom% * (1 + bsmv%)
+  const fee = (r) =>
+    r.kind === 'withdraw'
+      ? Math.abs(Number(r.quantity)) * Number(r.price) * (Number(r.commission_rate) || 0) / 100 * (1 + (Number(r.bsmv_rate) || 0) / 100)
+      : Number(r.total) - Number(r.quantity) * Number(r.price);
   // 0,00'a yuvarlanan (veya kayan nokta artigi) degerleri cizgi goster
   const showFee = (v) => (v >= 0.005 ? tl(v) : '—');
   const totQty = rows.reduce((s, r) => s + Number(r.quantity), 0);
@@ -1548,7 +1634,7 @@ function renderPurchases() {
         <td class="num">${tl(r.price)}</td>
         <td class="num${isW ? ' neg' : ''}">${isW ? '−' : ''}${tl(Math.abs(r.total))}</td>
         <td class="num">${showFee(fee(r))}</td>
-        <td><span class="tag ${isW ? 'withdraw' : r.source}">${isW ? 'Çekim' : srcLabel(r.source)}</span></td>
+        <td><span class="tag ${isW ? 'withdraw' : r.source}">${isW ? 'Satış' : srcLabel(r.source)}</span></td>
         <td class="num">${r.usd_rate ? num(r.usd_rate) : '—'}</td>
         <td><div class="row-actions">
           <button class="edit-btn" data-edit-p="${r.id}" title="Düzenle">✏️</button>
@@ -1584,6 +1670,42 @@ function renderPurchases() {
 $('filterSymbol').addEventListener('change', () => { purchasePage = 1; renderPurchases(); });
 $('filterSource').addEventListener('change', () => { purchasePage = 1; renderPurchases(); });
 
+// Nakit hareketi turu etiketi (BIST + ABD listeleri)
+function cashKindTag(r) {
+  if (r.kind === 'dividend') return '<span class="tag dividend">Temettü</span>';
+  if (r.kind === 'sale') return '<span class="tag sale">Satış K/Z</span>';
+  if (Number(r.amount) < 0 && r.note !== 'Nakit düzeltme') return '<span class="tag cashout">Nakit Çekim</span>';
+  return '<span class="tag cash">Nakit</span>';
+}
+// Satisa bagli K/Z satiri kendi basina duzenlenmez; butonlar bagli SATIS kaydini acar/siler
+function saleCashActions(r) {
+  return `<div class="row-actions">
+    <button class="edit-btn" data-edit-sale="${r.purchase_id}" title="Satışı düzenle">✏️</button>
+    <button class="del-btn" data-del-sale="${r.purchase_id}" title="Satışı sil (iptal)">🗑</button>
+  </div>`;
+}
+// market: 'bist' | 'us'
+function bindSaleCashActions(tb, market) {
+  const isUs = market === 'us';
+  tb.querySelectorAll('[data-edit-sale]').forEach((b) =>
+    b.addEventListener('click', () => {
+      const cache = isUs ? usPurchaseCache : purchaseCache;
+      const row = cache.find((x) => x.id == b.dataset.editSale);
+      if (!row) return alert('Bağlı satış kaydı bulunamadı; sayfayı yenileyin.');
+      if (isUs) usOpenWithdrawModal(row);
+      else openWithdrawModal(row);
+    })
+  );
+  tb.querySelectorAll('[data-del-sale]').forEach((b) =>
+    b.addEventListener('click', async () => {
+      if (!confirm('Bu K/Z satırı bir satışa bağlı. Satış kaydı silinsin mi?\n(Hisse adedi ve nakit satıştan önceki haline döner.)')) return;
+      await api(isUs ? `/api/us/purchases/${b.dataset.delSale}` : `/api/purchases/${b.dataset.delSale}`, { method: 'DELETE' });
+      if (isUs) usRefreshAll();
+      else refreshAll();
+    })
+  );
+}
+
 let cashCache = [];
 async function loadCash() {
   cashCache = await api('/api/cash');
@@ -1605,14 +1727,14 @@ function renderCash() {
     .map(
       (r) => `<tr>
         <td>${r.move_date.slice(0, 10)}</td>
-        <td><span class="tag ${r.kind}">${r.kind === 'dividend' ? 'Temettü' : 'Nakit'}</span></td>
+        <td>${cashKindTag(r)}</td>
         <td>${r.symbol || '—'}</td>
         <td class="num">${tl(r.amount)}</td>
-        <td>${r.note || ''}</td>
-        <td><div class="row-actions">
+        <td>${esc(r.note || '')}</td>
+        <td>${r.purchase_id ? saleCashActions(r) : `<div class="row-actions">
           <button class="edit-btn" data-edit-c="${r.id}" title="Düzenle">✏️</button>
           <button class="del-btn" data-del-c="${r.id}" title="Sil">🗑</button>
-        </div></td>
+        </div>`}</td>
       </tr>`
     )
     .join('');
@@ -1622,6 +1744,7 @@ function renderCash() {
   tb.querySelectorAll('[data-del-c]').forEach((b) =>
     b.addEventListener('click', () => del('cash', b.dataset.delC))
   );
+  bindSaleCashActions(tb, 'bist');
   renderPager('cashPager', cashPage, rows.length, (p) => {
     cashPage = p;
     renderCash();
@@ -2664,13 +2787,15 @@ async function usRefreshAll() {
   await Promise.all([usLoadSummary(), usLoadPrices(), usLoadPurchases(), usLoadCash()]);
 }
 
-// Hisse bazinda { quantity, avgCost } — Çekim modalinde bakiye onizlemesi icin
+// Hisse bazinda { quantity, avgCost, costBasis } — Satış modalinde onizleme icin
 let usHoldingsByCode = {};
+let usCurrentCash = 0;
 
 async function usLoadSummary() {
   const s = await api('/api/us/summary');
   usHoldingsByCode = {};
-  s.holdings.forEach((h) => (usHoldingsByCode[h.symbol] = { quantity: h.quantity, avgCost: h.avgCostUSD }));
+  s.holdings.forEach((h) => (usHoldingsByCode[h.symbol] = { quantity: h.quantity, avgCost: h.avgCostUSD, costBasis: h.costBasisUSD }));
+  usCurrentCash = s.cashUSD;
   $('usCardRate').textContent = s.rate != null ? tl(s.rate) : '—';
   $('usCardCash').textContent = usd(s.cashUSD || 0);
   $('usCardCashTry').textContent = s.cashTRY != null ? tl(s.cashTRY) : '';
@@ -2766,7 +2891,7 @@ function usRenderPurchases() {
         <td class="num${isW ? ' neg' : ''}">${isW ? '−' : ''}${usd(Math.abs(r.total))}</td>
         <td class="num">${r.usdtry ? num(r.usdtry) : '—'}</td>
         <td class="num${isW ? ' neg' : ''}">${costTry != null ? (isW ? '−' : '') + tl(Math.abs(costTry)) : '—'}</td>
-        <td><span class="tag ${isW ? 'withdraw' : r.source}">${isW ? 'Çekim' : srcLabel(r.source)}</span></td>
+        <td><span class="tag ${isW ? 'withdraw' : r.source}">${isW ? 'Satış' : srcLabel(r.source)}</span></td>
         <td><div class="row-actions">
           <button class="edit-btn" data-edit-up="${r.id}" title="Düzenle">✏️</button>
           <button class="del-btn" data-del-up="${r.id}" title="Sil">🗑</button>
@@ -2808,14 +2933,14 @@ function usRenderCash() {
     .map(
       (r) => `<tr>
         <td>${r.move_date.slice(0, 10)}</td>
-        <td><span class="tag ${r.kind}">${r.kind === 'dividend' ? 'Temettü' : 'Nakit'}</span></td>
+        <td>${cashKindTag(r)}</td>
         <td>${r.symbol ? esc(r.symbol) : '—'}</td>
         <td class="num">${usd(r.amount)}</td>
         <td>${esc(r.note || '')}</td>
-        <td><div class="row-actions">
+        <td>${r.purchase_id ? saleCashActions(r) : `<div class="row-actions">
           <button class="edit-btn" data-edit-uc="${r.id}" title="Düzenle">✏️</button>
           <button class="del-btn" data-del-uc="${r.id}" title="Sil">🗑</button>
-        </div></td>
+        </div>`}</td>
       </tr>`
     )
     .join('');
@@ -2825,6 +2950,7 @@ function usRenderCash() {
   tb.querySelectorAll('[data-del-uc]').forEach((b) =>
     b.addEventListener('click', () => usDel('cash', b.dataset.delUc))
   );
+  bindSaleCashActions(tb, 'us');
   renderPager('usCashPager', usCashPage, rows.length, (p) => { usCashPage = p; usRenderCash(); });
 }
 
@@ -2969,57 +3095,97 @@ $('usPurchaseForm').addEventListener('submit', async (e) => {
   }
 });
 
-// ---- ABD çekim (satış) modalı ----
-// Çekim miktarı güncel ortalama maliyetle USD'ye çevrilip o oranda maliyetten
-// düşülür (sunucu tarafında); burada yalnızca mevcut bakiye önizlemesi yapılır.
-// Hisse secimi, zaten sahip olunan hisselerle sinirli (serbest metin degil).
-function usPopulateWithdrawSymbols(selected) {
-  const sel = $('usWSymbol');
-  const symbols = Object.keys(usHoldingsByCode).filter((s) => usHoldingsByCode[s].quantity > 0);
-  sel.innerHTML = symbols.length
-    ? symbols.map((s) => `<option value="${esc(s)}">${esc(s)}</option>`).join('')
-    : '<option value="">(hisse yok)</option>';
-  if (selected && symbols.includes(selected)) sel.value = selected;
+// ---- ABD Satış modalı ---- (ortak yardimcilar BIST satis bolumunde: saleBase/saleCost/...)
+function usSaleEditRow() {
+  const id = $('usWId').value;
+  return id ? usPurchaseCache.find((x) => x.id == id) || null : null;
 }
 
 function usUpdateWithdrawInfo() {
   const sym = $('usWSymbol').value;
   const box = $('usWBalanceInfo');
-  const h = usHoldingsByCode[sym];
-  const editId = $('usWId').value;
-  // Duzenlenen cekim, kendi tuttugu miktari bakiyeye geri eklemis gibi gosterilir
-  const editOldQty = editId ? Number((usPurchaseCache.find((x) => x.id == editId) || {}).quantity || 0) : 0;
-  const available = (h ? h.quantity : 0) - editOldQty; // editOldQty negatif, cikarma geri ekler
-  if (!h || available <= 0) {
+  const base = saleBase(usHoldingsByCode[sym], usSaleEditRow());
+  if (!(base.available > 0)) {
     box.classList.remove('has-data');
-    box.innerHTML = sym ? `<strong>${esc(sym)}</strong> — çekilebilir bakiye yok.` : 'Çekilebilecek hisse yok.';
-    return;
+    box.innerHTML = sym ? `<strong>${esc(sym)}</strong> — satılabilir bakiye yok.` : 'Satılabilecek hisse yok.';
+  } else {
+    box.classList.add('has-data');
+    box.innerHTML = `<strong>${esc(sym)}</strong> — mevcut bakiye: <strong>${num(base.available)}</strong>, net ort. maliyet <strong>${usd(base.avgCost)}</strong>`;
   }
-  box.classList.add('has-data');
-  box.innerHTML = `<strong>${esc(sym)}</strong> — mevcut bakiye: <strong>${num(available)}</strong>, ort. maliyet <strong>${usd(h.avgCost)}</strong>`;
+  usUpdateWithdrawCalc();
+}
+
+function usUpdateWithdrawCalc() {
+  const base = saleBase(usHoldingsByCode[$('usWSymbol').value], usSaleEditRow());
+  const qty = Number($('usWQty').value) || 0;
+  const price = Number($('usWPrice').value) || 0;
+  const comm = Number($('usWCommission').value) || 0;
+  const gross = qty * price;
+  const proceeds = gross - comm;
+  const cost = saleCost(base, qty);
+  $('usWGross').textContent = usd(gross);
+  $('usWFees').textContent = usd(comm);
+  $('usWProceeds').textContent = usd(proceeds);
+  $('usWCost').textContent = usd(cost);
+  $('usWPnl').innerHTML = qty > 0 && price > 0 ? pnlHtml(proceeds - cost, usd) : usd(0);
+}
+
+let usWPriceManual = false;
+async function usMaybeAutofillSalePrice() {
+  if (usWPriceManual) return;
+  const symbol = $('usWSymbol').value;
+  const date = $('usWDate').value;
+  if (!symbol || !date) return;
+  try {
+    const r = await api(`/api/us/price-on?symbol=${encodeURIComponent(symbol)}&date=${date}`);
+    if (usWPriceManual) return;
+    if (r && r.close != null) {
+      $('usWPrice').value = r.close;
+      usUpdateWithdrawCalc();
+    }
+  } catch (_) {}
 }
 
 function usOpenWithdrawModal(row) {
   $('usWithdrawForm').reset();
   $('usWError').classList.add('hidden');
   if (row) {
-    $('usWithdrawTitle').textContent = 'ABD Çekim (Satış) Düzenle';
+    $('usWithdrawTitle').textContent = 'ABD Satış Düzenle';
     $('usWId').value = row.id;
     $('usWDate').value = row.trade_date.slice(0, 10);
-    usPopulateWithdrawSymbols(row.symbol);
+    fillSaleSymbols($('usWSymbol'), usHoldingsByCode, row.symbol);
     $('usWQty').value = Math.abs(row.quantity);
+    $('usWPrice').value = Number(row.price);
+    $('usWCommission').value = Number(row.commission) || '';
+    usWPriceManual = true;
   } else {
-    $('usWithdrawTitle').textContent = 'ABD Çekim (Satış) Ekle';
+    $('usWithdrawTitle').textContent = 'ABD Satış Ekle';
     $('usWId').value = '';
     $('usWDate').value = todayStr();
-    usPopulateWithdrawSymbols();
+    fillSaleSymbols($('usWSymbol'), usHoldingsByCode);
+    usWPriceManual = false;
+    usMaybeAutofillSalePrice();
   }
   usUpdateWithdrawInfo();
   openModal('usWithdrawModal');
   focusDate('usWDate');
 }
 $('usOpenWithdraw').addEventListener('click', () => usOpenWithdrawModal(null));
-$('usWSymbol').addEventListener('change', usUpdateWithdrawInfo);
+$('usWSymbol').addEventListener('change', () => {
+  usUpdateWithdrawInfo();
+  usMaybeAutofillSalePrice();
+});
+$('usWDate').addEventListener('change', usMaybeAutofillSalePrice);
+$('usWPrice').addEventListener('input', () => {
+  usWPriceManual = true;
+  usUpdateWithdrawCalc();
+});
+['usWQty', 'usWCommission'].forEach((id) => $(id).addEventListener('input', usUpdateWithdrawCalc));
+$('usWAll').addEventListener('click', () => {
+  const base = saleBase(usHoldingsByCode[$('usWSymbol').value], usSaleEditRow());
+  if (base.available > 0) $('usWQty').value = base.available;
+  usUpdateWithdrawCalc();
+});
 
 $('usWithdrawForm').addEventListener('submit', async (e) => {
   e.preventDefault();
@@ -3030,6 +3196,8 @@ $('usWithdrawForm').addEventListener('submit', async (e) => {
     trade_date: $('usWDate').value,
     symbol: $('usWSymbol').value,
     quantity: $('usWQty').value,
+    price: $('usWPrice').value,
+    commission: $('usWCommission').value || 0,
   });
   try {
     await api(id ? `/api/us/withdrawals/${id}` : '/api/us/withdrawals', { method: id ? 'PUT' : 'POST', body });
@@ -3080,6 +3248,64 @@ $('usCashForm').addEventListener('submit', async (e) => {
   } catch (e2) {
     err.textContent = e2.message;
     err.classList.remove('hidden');
+  }
+});
+
+// ---- Nakit Çek (BIST + ABD ortak modal) ----
+// Eksi tutarli nakit hareketi (kind='cash') olarak kaydedilir; parayi sistemden cikarir.
+function cashOutBalance(market) {
+  return market === 'us' ? usCurrentCash : currentCash;
+}
+function openCashOutModal(market) {
+  $('cashOutForm').reset();
+  $('coError').classList.add('hidden');
+  $('coMarket').value = market;
+  const isUs = market === 'us';
+  const fmt = isUs ? usd : tl;
+  $('cashOutTitle').textContent = isUs ? 'ABD Nakit Çek' : 'Nakit Çek';
+  $('coAmountLabel').textContent = isUs ? 'Çekilecek Tutar ($)' : 'Çekilecek Tutar (₺)';
+  $('coDate').value = todayStr();
+  $('coInfo').innerHTML =
+    `Mevcut ${isUs ? 'ABD ' : ''}nakit bakiye: <strong>${fmt(cashOutBalance(market))}</strong>. ` +
+    'Tutar bakiyeden düşülür (eksi nakit hareketi olarak kaydedilir).';
+  openModal('cashOutModal');
+  focusDate('coDate');
+}
+$('openCashOut').addEventListener('click', () => openCashOutModal('bist'));
+$('usOpenCashOut').addEventListener('click', () => openCashOutModal('us'));
+$('coAll').addEventListener('click', () => {
+  // tam bakiye (DB hassasiyetinde: ABD 6, BIST 4 hane) -> bakiye tam sifirlanir
+  const market = $('coMarket').value;
+  const scale = market === 'us' ? 1e6 : 1e4;
+  const bal = cashOutBalance(market);
+  if (bal > 0) $('coAmount').value = Math.round(bal * scale) / scale;
+});
+
+$('cashOutForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const err = $('coError');
+  err.classList.add('hidden');
+  const market = $('coMarket').value;
+  const amount = Math.abs(Number($('coAmount').value) || 0);
+  const showErr = (m) => {
+    err.textContent = m;
+    err.classList.remove('hidden');
+  };
+  if (!(amount > 0)) return showErr('Geçerli bir tutar girin');
+  if (amount > cashOutBalance(market) + 0.005) return showErr('Tutar mevcut nakit bakiyeden fazla');
+  const body = JSON.stringify({
+    move_date: $('coDate').value,
+    amount: -amount,
+    symbol: null,
+    note: $('coNote').value || 'Nakit çekim',
+  });
+  try {
+    await api(market === 'us' ? '/api/us/cash' : '/api/cash', { method: 'POST', body });
+    closeModal('cashOutModal');
+    if (market === 'us') usRefreshAll();
+    else refreshAll();
+  } catch (e2) {
+    showErr(e2.message);
   }
 });
 

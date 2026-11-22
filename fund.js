@@ -75,7 +75,8 @@ async function computeFund(userId) {
   const events = [];
   for (const p of purchases) events.push({ date: p.date, t: 'buy', p });
   for (const m of moves) {
-    if (m.kind === 'dividend') events.push({ date: m.date, t: 'dividend', m });
+    // satis K/Z (kind='sale') temettu gibi nakdi degistirir, pay sayisini degil
+    if (m.kind === 'dividend' || m.kind === 'sale') events.push({ date: m.date, t: 'dividend', m });
     else if (m.kind === 'cash' && m.note === 'Nakit düzeltme') events.push({ date: m.date, t: 'adjust', m });
     else if (m.kind === 'cash') events.push({ date: m.date, t: 'deposit', m });
   }

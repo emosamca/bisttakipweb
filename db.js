@@ -451,6 +451,15 @@ ALTER TABLE purchases ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT 'buy';
 ALTER TABLE purchases DROP CONSTRAINT IF EXISTS purchases_quantity_check;
 ALTER TABLE purchases ADD CONSTRAINT purchases_quantity_check CHECK (quantity <> 0);
 
+-- Satis (kind='withdraw') satirina bagli gerceklesen kar/zarar nakit hareketi (kind='sale').
+-- Satis satiri maliyeti (net ort. maliyetle) duser ve nakde maliyeti ekler; bagli hareket
+-- (satis tutari - maliyet) farkini ekler -> nakit = gercek satis tutari. Satis silinince
+-- bagli hareket de silinir (ON DELETE CASCADE).
+ALTER TABLE cash_movements ADD COLUMN IF NOT EXISTS purchase_id INTEGER REFERENCES purchases(id) ON DELETE CASCADE;
+ALTER TABLE us_cash_movements ADD COLUMN IF NOT EXISTS purchase_id INTEGER REFERENCES us_purchases(id) ON DELETE CASCADE;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_cash_purchase ON cash_movements(purchase_id) WHERE purchase_id IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_us_cash_purchase ON us_cash_movements(purchase_id) WHERE purchase_id IS NOT NULL;
+
 -- Gecmisi olmayan kullanicilar icin mevcut parolayi gecmise tohumla
 INSERT INTO password_history (user_id, password)
 SELECT id, password FROM users u

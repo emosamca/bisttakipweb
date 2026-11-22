@@ -65,11 +65,13 @@ async function priceMap() {
   return m;
 }
 
-// Bir hissenin SU ANKI toplam adedi+maliyeti (butun alim+cekim satirlari dahil).
-// avgCostTRY, maliyet-agirlikli ortalama USD/TRY kurudur (costTRY/costUSD);
-// cekim satirinin usdtry alanina bu yazilirsa TL maliyet de USD maliyetle
-// AYNI ORANDA azalir, boylece TL bazli ortalama maliyet de degismez.
-// excludeId verilirse o satir disarida tutulur (cekim DUZENLEME'de "bu cekim
+// Bir hissenin SU ANKI toplam adedi+maliyeti (butun alim+satis satirlari dahil).
+// costUsd, ozet ekranindaki gibi temettuler DUSULMUS net maliyettir; satis bu
+// net ortalamayla yapilir ki kalan hissenin ortalamasi degismesin ve tam satista
+// maliyet tam sifirlansin.
+// avgRateTry = costTry / costUsd(net); satis satirinin usdtry alanina bu
+// yazilirsa TL maliyet de USD maliyetle AYNI ORANDA azalir.
+// excludeId verilirse o satir disarida tutulur (satis DUZENLEME'de "bu satis
 // hic olmasaydi ortalama maliyet ne olurdu" sorusunun cevabi icin kullanilir).
 async function currentTotals(userId, symbol, excludeId) {
   const sym = symbol.trim().toUpperCase();
@@ -86,14 +88,21 @@ async function currentTotals(userId, symbol, excludeId) {
            FROM us_purchases WHERE user_id=$1 AND symbol=$2`,
         [userId, sym]
       );
+  const div = await db.query(
+    `SELECT COALESCE(SUM(amount),0) v FROM us_cash_movements WHERE user_id=$1 AND symbol=$2 AND kind='dividend'`,
+    [userId, sym]
+  );
   const qty = Number(r.rows[0].qty);
-  const costUsd = Number(r.rows[0].costusd);
+  const grossUsd = Number(r.rows[0].costusd);
+  const costUsd = grossUsd - Number(div.rows[0].v);
   const costTry = Number(r.rows[0].costtry);
   return {
     qty,
     costUsd,
+    costTry,
     avgCostUsd: qty > 0 ? costUsd / qty : 0,
-    avgRateTry: costUsd > 0 ? costTry / costUsd : 0,
+    // net maliyet <= 0 ise (temettuler maliyeti asmis) brut bazli kura dus
+    avgRateTry: costUsd > 0 ? costTry / costUsd : grossUsd > 0 ? costTry / grossUsd : 0,
   };
 }
 
@@ -148,7 +157,8 @@ async function holdings(userId) {
         avgCostUSD: qty > 0 ? costBasisUSD / qty : 0,
       };
     })
-    .filter((h) => h.quantity > 0 || h.costBasisUSD !== 0);
+    // tam satilmis hisse: adet 0, net maliyet ~0 (kayan nokta artigi toleransli)
+    .filter((h) => h.quantity > 1e-9 || Math.abs(h.costBasisUSD) > 1e-6);
 }
 
 // ABD nakit bakiyesi (USD) = tum nakit/temettu girisleri - tum alim toplamlari.

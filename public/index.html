@@ -59,10 +59,11 @@
       </div>
       <div id="bistMenu">
         <button class="btn primary block" id="openPurchase">+ Alım Ekle</button>
-        <button class="btn block" id="openWithdraw">− Çekim (Satış) Ekle</button>
+        <button class="btn block" id="openWithdraw">− Satış Ekle</button>
         <button class="btn block" id="openBonus">🎁 Bedelsiz Ekle</button>
         <button class="btn block" id="openRights">💸 Bedelli Ekle</button>
         <button class="btn block" id="openCash">+ Nakit / Temettü Ekle</button>
+        <button class="btn block" id="openCashOut">− Nakit Çek</button>
         <button class="btn block" id="openAdjust">⚖ Nakit Düzeltme</button>
         <button class="btn block" id="openPrice">+ Fiyat Ekle</button>
         <button class="btn block" id="openDividends">💰 Temettü Girişi</button>
@@ -73,8 +74,9 @@
       </div>
       <div id="usMenu" class="hidden">
         <button class="btn primary block" id="usOpenPurchase">+ ABD Alım Ekle</button>
-        <button class="btn block" id="usOpenWithdraw">− ABD Çekim (Satış) Ekle</button>
+        <button class="btn block" id="usOpenWithdraw">− ABD Satış Ekle</button>
         <button class="btn block" id="usOpenCash">+ ABD Nakit / Temettü Ekle</button>
+        <button class="btn block" id="usOpenCashOut">− ABD Nakit Çek</button>
       </div>
       <div id="metalMenu" class="hidden">
         <button class="btn primary block" id="metalOpenPurchase">+ Kıymetli Maden Alım Ekle</button>
@@ -418,7 +420,7 @@
                 <option value="temettu">Temettü</option>
                 <option value="bedelsiz">Bedelsiz</option>
                 <option value="bedelli">Bedelli</option>
-                <option value="withdraw">Çekim</option>
+                <option value="withdraw">Satış</option>
               </select>
               <a class="btn ghost small" href="/api/export/bist.csv" download title="Excel/CSV olarak indir">⬇ CSV</a>
             </div>
@@ -611,7 +613,7 @@
 
         <section class="panel">
           <div class="panel-head">
-            <h3>ABD Alım / Çekim Geçmişi</h3>
+            <h3>ABD Alım / Satış Geçmişi</h3>
             <a class="btn ghost small" href="/api/export/us.csv" download title="Excel/CSV olarak indir">⬇ CSV</a>
           </div>
           <div class="table-wrap">
@@ -1082,12 +1084,12 @@
     </form>
   </div>
 
-  <!-- CEKIM (SATIS) EKLE / DUZENLE MODAL -->
+  <!-- SATIS EKLE / DUZENLE MODAL -->
   <div id="withdrawModal" class="modal hidden">
     <form class="modal-card" id="withdrawForm">
       <input type="hidden" id="wId" />
       <div class="modal-head">
-        <h3 id="withdrawTitle">Çekim (Satış) Ekle</h3>
+        <h3 id="withdrawTitle">Satış Ekle</h3>
         <button type="button" class="x" data-close>×</button>
       </div>
       <div class="grid2">
@@ -1097,12 +1099,28 @@
         <label>Hisse
           <select id="wSymbol"></select>
         </label>
-        <label>Hisse Adedi
+        <label>Hisse Adedi <button type="button" class="link-btn" id="wAll">Tümü</button>
           <input type="number" id="wQty" step="any" min="0" required />
         </label>
+        <label>Satış Fiyatı (₺)
+          <input type="number" id="wPrice" step="any" min="0" required />
+        </label>
+        <label>Komisyon (%)
+          <input type="number" id="wCommission" step="any" min="0" placeholder="örn. 0.2" />
+        </label>
+        <label>BSMV (%)
+          <input type="number" id="wBsmv" step="any" min="0" placeholder="örn. 5" />
+        </label>
+      </div>
+      <div class="calc-box calc-box-grid">
+        <div><span>Satış Tutarı:</span> <strong id="wGross">₺0,00</strong></div>
+        <div><span>Komisyon + BSMV:</span> <strong id="wFees">₺0,00</strong></div>
+        <div><span>Nakite Geçen:</span> <strong id="wProceeds">₺0,00</strong></div>
+        <div><span>Maliyet:</span> <strong id="wCost">₺0,00</strong></div>
+        <div><span>Gerçekleşen K/Z:</span> <strong id="wPnl">₺0,00</strong></div>
       </div>
       <div class="info-box" id="wBalanceInfo">Hisse seçin; mevcut bakiye burada gösterilir.</div>
-      <div class="info-box">Çekim, güncel ortalama maliyetle TL'ye çevrilip toplam maliyetten de düşülür; komisyon alınmaz, <strong>ortalama maliyet değişmez</strong>. Satış tutarı nakit bakiyeye eklenir (gerçek piyasa fiyatı değil, maliyet üzerinden).</div>
+      <div class="info-box">Satılan adet, net ortalama maliyetle (temettüler düşülmüş) toplam maliyetten düşülür; <strong>kalan hissenin ortalama maliyeti değişmez</strong>. Satış tutarı (komisyon düşülmüş) nakit bakiyeye eklenir, fark "Satış K/Z" olarak nakit hareketlerinde görünür. Parayı sistemden çıkarmak için <strong>Nakit Çek</strong>'i kullanın.</div>
       <div class="modal-foot">
         <button type="button" class="btn ghost" data-close>İptal</button>
         <button type="submit" class="btn primary">Kaydet</button>
@@ -1200,6 +1218,34 @@
         <button type="submit" class="btn primary">Kaydet</button>
       </div>
       <div class="error hidden" id="cError"></div>
+    </form>
+  </div>
+
+  <!-- NAKIT CEK MODAL (BIST ve ABD ortak; coMarket = 'bist' | 'us') -->
+  <div id="cashOutModal" class="modal hidden">
+    <form class="modal-card" id="cashOutForm">
+      <input type="hidden" id="coMarket" />
+      <div class="modal-head">
+        <h3 id="cashOutTitle">Nakit Çek</h3>
+        <button type="button" class="x" data-close>×</button>
+      </div>
+      <div class="grid2">
+        <label>Tarih
+          <input type="date" id="coDate" lang="tr" required />
+        </label>
+        <label><span id="coAmountLabel">Çekilecek Tutar (₺)</span> <button type="button" class="link-btn" id="coAll">Tümü</button>
+          <input type="number" id="coAmount" step="any" min="0" required />
+        </label>
+        <label class="full">Not
+          <input type="text" id="coNote" placeholder="opsiyonel" />
+        </label>
+      </div>
+      <div class="info-box" id="coInfo">Tutar nakit bakiyeden düşülür (eksi nakit hareketi olarak kaydedilir).</div>
+      <div class="modal-foot">
+        <button type="button" class="btn ghost" data-close>İptal</button>
+        <button type="submit" class="btn primary">Kaydet</button>
+      </div>
+      <div class="error hidden" id="coError"></div>
     </form>
   </div>
 
@@ -1528,12 +1574,12 @@
     </form>
   </div>
 
-  <!-- ABD CEKIMI (SATIS) EKLE / DUZENLE MODAL -->
+  <!-- ABD SATIS EKLE / DUZENLE MODAL -->
   <div id="usWithdrawModal" class="modal hidden">
     <form class="modal-card" id="usWithdrawForm">
       <input type="hidden" id="usWId" />
       <div class="modal-head">
-        <h3 id="usWithdrawTitle">ABD Çekim (Satış) Ekle</h3>
+        <h3 id="usWithdrawTitle">ABD Satış Ekle</h3>
         <button type="button" class="x" data-close>×</button>
       </div>
       <div class="grid2">
@@ -1543,12 +1589,25 @@
         <label>Hisse
           <select id="usWSymbol"></select>
         </label>
-        <label>Hisse Adedi
+        <label>Hisse Adedi <button type="button" class="link-btn" id="usWAll">Tümü</button>
           <input type="number" id="usWQty" step="any" min="0" required />
         </label>
+        <label>Satış Fiyatı ($)
+          <input type="number" id="usWPrice" step="any" min="0" required />
+        </label>
+        <label>Komisyon ($)
+          <input type="number" id="usWCommission" step="any" min="0" placeholder="örn. 1.5" />
+        </label>
+      </div>
+      <div class="calc-box calc-box-grid">
+        <div><span>Satış Tutarı:</span> <strong id="usWGross">$0.00</strong></div>
+        <div><span>Komisyon:</span> <strong id="usWFees">$0.00</strong></div>
+        <div><span>Nakite Geçen:</span> <strong id="usWProceeds">$0.00</strong></div>
+        <div><span>Maliyet:</span> <strong id="usWCost">$0.00</strong></div>
+        <div><span>Gerçekleşen K/Z:</span> <strong id="usWPnl">$0.00</strong></div>
       </div>
       <div class="info-box" id="usWBalanceInfo">Hisse seçin; mevcut bakiye burada gösterilir.</div>
-      <div class="info-box">Çekim, güncel ortalama maliyetle USD'ye çevrilip toplam maliyetten de düşülür; komisyon alınmaz, <strong>ortalama maliyet değişmez</strong>.</div>
+      <div class="info-box">Satılan adet, net ortalama maliyetle (temettüler düşülmüş) toplam maliyetten düşülür; <strong>kalan hissenin ortalama maliyeti değişmez</strong>. Satış tutarı (komisyon düşülmüş) ABD nakit bakiyesine eklenir, fark "Satış K/Z" olarak nakit hareketlerinde görünür. Parayı sistemden çıkarmak için <strong>ABD Nakit Çek</strong>'i kullanın.</div>
       <div class="modal-foot">
         <button type="button" class="btn ghost" data-close>İptal</button>
         <button type="submit" class="btn primary">Kaydet</button>

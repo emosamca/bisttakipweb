@@ -306,7 +306,9 @@ tbody tr:hover { background: var(--bg-elev); }
 .tag.dividend { background: rgba(63,185,80,.15); color: var(--green); }
 .tag.buy { background: rgba(47,129,247,.15); color: var(--primary-hover); }
 .tag.withdraw { background: rgba(248,81,73,.15); color: var(--red); }
-
+.tag.sale { background: rgba(163,113,247,.15); color: #a371f7; }
+.tag.cashout { background: rgba(248,81,73,.15); color: var(--red); }
+.link-btn { background: none; border: 0; padding: 0 4px; color: var(--primary-hover); cursor: pointer; font-size: .85em; text-decoration: underline; }
 .del-btn, .edit-btn { background: transparent; border: none; color: var(--muted); cursor: pointer; font-size: 15px; }
 .del-btn:hover { color: var(--red); }
 .edit-btn:hover { color: var(--primary-hover); }

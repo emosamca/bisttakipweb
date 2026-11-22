@@ -59,7 +59,8 @@ async function currentPortfolio(userId) {
         avgCost: qty > 0 ? costBasis / qty : 0,
       };
     })
-    .filter((h) => h.quantity > 0 || h.costBasis !== 0);
+    // tam satilmis hisse: adet 0, net maliyet ~0 (kayan nokta artigi toleransli)
+    .filter((h) => h.quantity > 1e-9 || Math.abs(h.costBasis) > 1e-4);
 }
 
 // Bir hissenin SU ANKI toplam adedi+maliyeti (butun alim+cekim satirlari dahil,
@@ -147,9 +148,13 @@ async function summary(userId) {
     `SELECT COALESCE(SUM(amount),0) AS v FROM cash_movements WHERE user_id = $1 AND kind = 'dividend'`,
     [userId]
   );
-  // su ana kadar odenen toplam komisyon+bsmv = total - (adet*fiyat)
+  // su ana kadar odenen toplam komisyon+bsmv: alimda total - (adet*fiyat);
+  // satista (price = satis fiyati) satis tutari * komisyon% * (1 + bsmv%)
   const commRes = await db.query(
-    `SELECT COALESCE(SUM(total - quantity * price),0) AS v FROM purchases WHERE user_id = $1`,
+    `SELECT COALESCE(SUM(CASE WHEN kind = 'withdraw'
+                              THEN ABS(quantity) * price * commission_rate / 100 * (1 + bsmv_rate / 100)
+                              ELSE total - quantity * price END),0) AS v
+       FROM purchases WHERE user_id = $1`,
     [userId]
   );
   // net yatirilan para: nakit girisleri (temettu ve Nakit duzeltme haric)

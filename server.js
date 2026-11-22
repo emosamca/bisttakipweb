@@ -1034,10 +1034,12 @@ app.delete('/api/purchases/:id', requireAuth, async (req, res) => {
 
 app.delete('/api/cash/:id', requireAuth, async (req, res) => {
   try {
-    await db.query('DELETE FROM cash_movements WHERE id = $1 AND user_id = $2', [
-      req.params.id,
-      req.session.userId,
-    ]);
+    // Satisa bagli K/Z satiri (purchase_id) yalnizca satis kaydiyla birlikte silinir
+    const r = await db.query(
+      'DELETE FROM cash_movements WHERE id = $1 AND user_id = $2 AND purchase_id IS NULL',
+      [req.params.id, req.session.userId]
+    );
+    if (!r.rowCount) return res.status(400).json({ error: 'Bu kayıt bir satışa bağlı; satış kaydından silin' });
     res.json({ ok: true });
   } catch (err) {
     console.error(err);
@@ -1078,68 +1080,112 @@ app.put('/api/purchases/:id', requireAuth, async (req, res) => {
   }
 });
 
-// ---- BIST CEKIMI (satis): toplam adetten duser, ortalama maliyeti DEGISTIRMEZ ----
-// Cekilen adet, cekim anindaki ortalama maliyetle (temettu dususu dahil) TL'ye
-// cevrilip ayni oranda maliyetten de dusulur (negatif quantity/total); SUM
-// bazli ortalama maliyet formulu bu sayede degismeden kalir. Komisyon alinmaz.
-// cashBalance = girisler - SUM(total) oldugundan, negatif total nakit bakiyeyi
-// otomatik artirir (satildigi varsayilan tutar MALIYET uzerinden, guncel
-// piyasa fiyati uzerinden degil -> gerceklesen kar/zarar nakde yansimaz).
-function readBistWithdrawal(body) {
-  const { trade_date, symbol } = body || {};
-  const quantity = Number((body || {}).quantity);
-  if (!trade_date || !symbol || !(quantity > 0)) return null;
-  return { trade_date, symbol: symbol.trim().toUpperCase(), qty: quantity };
+// ---- SATIS (BIST + ABD ortak mantik) ----
+// Satis satiri (kind='withdraw') adedi ve maliyeti NET ortalama maliyetle (temettu
+// dususu dahil) duser: negatif quantity/total. Boylece kalan hissenin ortalama
+// maliyeti degismez. cashBalance = girisler - SUM(total) oldugundan satis satiri
+// nakde MALIYETI ekler; gercek satis tutari ile maliyet arasindaki fark (gerceklesen
+// kar/zarar) satisa bagli ayri bir nakit hareketi (kind='sale', purchase_id) olarak
+// yazilir -> nakit bakiye = gercek satis tutari (komisyon dusulmus).
+// Satis satirinin price alani SATIS FIYATIDIR (eski cekim kayitlarinda ort. maliyet).
+const SALE_QTY_TOLERANCE = 1e-4; // eldeki adede bu kadar yakin satis "tamamini sat" sayilir
+
+function readSale(body) {
+  const b = body || {};
+  const qty = Number(b.quantity);
+  const price = Number(b.price);
+  if (!b.trade_date || !b.symbol || !(qty > 0)) return { error: 'Tarih, hisse ve adet gerekli' };
+  if (!(price > 0)) return { error: 'Satış fiyatı gerekli' };
+  return { trade_date: b.trade_date, symbol: String(b.symbol).trim().toUpperCase(), qty, price };
 }
 
-app.post('/api/purchases/withdrawals', requireAuth, async (req, res) => {
-  const w = readBistWithdrawal(req.body);
-  if (!w) return res.status(400).json({ error: 'Tarih, hisse ve adet gerekli' });
-  try {
-    const { qty: available, avgCost } = await portfolio.currentTotals(req.session.userId, w.symbol);
-    if (w.qty > available + 1e-6) {
-      return res.status(400).json({ error: `Yetersiz bakiye: elinizde ${available} ${w.symbol} var` });
-    }
-    const total = -Math.round(w.qty * avgCost * 10000) / 10000;
-    const r = await db.query(
-      `INSERT INTO purchases (user_id, trade_date, symbol, quantity, price, total, kind)
-       VALUES ($1,$2,$3,$4,$5,$6,'withdraw') RETURNING *`,
-      [req.session.userId, w.trade_date, w.symbol, -w.qty, avgCost, total]
-    );
-    res.json(r.rows[0]);
-  } catch (err) {
-    console.error(err);
-    res.status(500).json({ error: 'Satis kaydedilemedi' });
+// Satilacak adet ve dusulecek maliyet. Eldeki adede cok yakinsa tamami satilir ve
+// maliyetin tamami dusulur (kusurat kalmaz).
+function planSale(qty, available, costBasis, avgCost, scale) {
+  const round = (v) => Math.round(v * scale) / scale;
+  if (!(available > 0) || qty > available + SALE_QTY_TOLERANCE) {
+    return { error: `Yetersiz bakiye: elinizde ${available > 0 ? available : 0} adet var` };
   }
-});
+  if (qty >= available - SALE_QTY_TOLERANCE) return { qty: available, cost: round(costBasis), full: true };
+  return { qty, cost: round(qty * avgCost), full: false };
+}
 
-app.put('/api/purchases/withdrawals/:id', requireAuth, async (req, res) => {
-  const w = readBistWithdrawal(req.body);
-  if (!w) return res.status(400).json({ error: 'Tarih, hisse ve adet gerekli' });
+async function inTransaction(fn) {
+  const client = await db.getClient();
   try {
-    const id = Number(req.params.id);
-    const existing = await db.query(
-      `SELECT id FROM purchases WHERE id=$1 AND user_id=$2 AND kind='withdraw'`,
-      [id, req.session.userId]
-    );
-    if (!existing.rows.length) return res.status(404).json({ error: 'Kayit bulunamadi' });
-    // Bu satis hic olmasaydi mevcut bakiye/ortalama maliyet ne olurdu?
-    const { qty: available, avgCost } = await portfolio.currentTotals(req.session.userId, w.symbol, id);
-    if (w.qty > available + 1e-6) {
-      return res.status(400).json({ error: `Yetersiz bakiye: elinizde ${available} ${w.symbol} var` });
+    await client.query('BEGIN');
+    const out = await fn(client);
+    await client.query('COMMIT');
+    return out;
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
+// ---- BIST SATIS ----
+// Komisyon/BSMV alimdaki gibi yuzde: komisyon = tutar * kom%, bsmv = komisyon * bsmv%.
+function bistSaleCalc(s, body) {
+  const comm = Number((body || {}).commission_rate) || 0;
+  const bsmv = Number((body || {}).bsmv_rate) || 0;
+  if (comm < 0 || bsmv < 0) return { error: 'Komisyon/BSMV gecerli olmali' };
+  const gross = s.qty * s.price;
+  const commission = (gross * comm) / 100;
+  const fees = commission + (commission * bsmv) / 100;
+  return { comm, bsmv, proceeds: Math.round((gross - fees) * 10000) / 10000 };
+}
+
+async function saveBistSale(req, res, id) {
+  const s = readSale(req.body);
+  if (s.error) return res.status(400).json({ error: s.error });
+  const uid = req.session.userId;
+  try {
+    if (id) {
+      const ex = await db.query(`SELECT id FROM purchases WHERE id=$1 AND user_id=$2 AND kind='withdraw'`, [id, uid]);
+      if (!ex.rows.length) return res.status(404).json({ error: 'Kayit bulunamadi' });
     }
-    const total = -Math.round(w.qty * avgCost * 10000) / 10000;
-    const r = await db.query(
-      `UPDATE purchases SET trade_date=$1, symbol=$2, quantity=$3, price=$4, total=$5
-        WHERE id=$6 AND user_id=$7 AND kind='withdraw' RETURNING *`,
-      [w.trade_date, w.symbol, -w.qty, avgCost, total, id, req.session.userId]
-    );
-    res.json(r.rows[0]);
+    // Duzenlemede: bu satis hic olmasaydi bakiye/ortalama maliyet ne olurdu?
+    const t = await portfolio.currentTotals(uid, s.symbol, id || undefined);
+    const plan = planSale(s.qty, t.qty, t.costBasis, t.avgCost, 10000);
+    if (plan.error) return res.status(400).json({ error: plan.error });
+    const calc = bistSaleCalc({ ...s, qty: plan.qty }, req.body);
+    if (calc.error) return res.status(400).json({ error: calc.error });
+    const pnl = Math.round((calc.proceeds - plan.cost) * 10000) / 10000;
+    const note = `Satış: ${plan.qty} × ${s.price}`;
+
+    const row = await inTransaction(async (c) => {
+      const r = id
+        ? await c.query(
+            `UPDATE purchases SET trade_date=$1, symbol=$2, quantity=$3, price=$4, total=$5,
+                    commission_rate=$6, bsmv_rate=$7
+              WHERE id=$8 AND user_id=$9 AND kind='withdraw' RETURNING *`,
+            [s.trade_date, s.symbol, -plan.qty, s.price, -plan.cost, calc.comm, calc.bsmv, id, uid]
+          )
+        : await c.query(
+            `INSERT INTO purchases (user_id, trade_date, symbol, quantity, price, total, commission_rate, bsmv_rate, kind)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'withdraw') RETURNING *`,
+            [uid, s.trade_date, s.symbol, -plan.qty, s.price, -plan.cost, calc.comm, calc.bsmv]
+          );
+      const p = r.rows[0];
+      await c.query('DELETE FROM cash_movements WHERE purchase_id=$1 AND user_id=$2', [p.id, uid]);
+      await c.query(
+        `INSERT INTO cash_movements (user_id, move_date, amount, kind, symbol, note, purchase_id)
+         VALUES ($1,$2,$3,'sale',$4,$5,$6)`,
+        [uid, s.trade_date, pnl, s.symbol, note, p.id]
+      );
+      return p;
+    });
+    res.json({ ...row, proceeds: calc.proceeds, cost: plan.cost, pnl, full: plan.full });
   } catch (err) {
     console.error(err);
-    res.status(500).json({ error: 'Guncellenemedi' });
+    res.status(500).json({ error: id ? 'Guncellenemedi' : 'Satis kaydedilemedi' });
   }
-});
+}
+
+app.post('/api/purchases/withdrawals', requireAuth, (req, res) => saveBistSale(req, res, null));
+app.put('/api/purchases/withdrawals/:id', requireAuth, (req, res) => saveBistSale(req, res, Number(req.params.id)));
 
 // ---- Nakit / Temettu duzenle ----
 app.put('/api/cash/:id', requireAuth, async (req, res) => {
@@ -1157,10 +1203,10 @@ app.put('/api/cash/:id', requireAuth, async (req, res) => {
     const r = await db.query(
       `UPDATE cash_movements
           SET move_date=$1, amount=$2, kind=$3, symbol=$4, note=$5
-        WHERE id=$6 AND user_id=$7 RETURNING *`,
+        WHERE id=$6 AND user_id=$7 AND purchase_id IS NULL RETURNING *`,
       [move_date, amt, kind, sym, note || null, req.params.id, req.session.userId]
     );
-    if (!r.rows.length) return res.status(404).json({ error: 'Kayit bulunamadi' });
+    if (!r.rows.length) return res.status(404).json({ error: 'Kayit bulunamadi (satışa bağlı kayıtlar satıştan düzenlenir)' });
     res.json(r.rows[0]);
   } catch (err) {
     console.error(err);
@@ -1381,66 +1427,58 @@ app.delete('/api/us/purchases/:id', requireAuth, async (req, res) => {
   }
 });
 
-// ---- ABD CEKIMI (satis): toplam adetten duser, ortalama maliyeti DEGISTIRMEZ ----
-// Cekilen adet, cekim anindaki ortalama maliyetle USD'ye cevrilip ayni oranda
-// maliyetten de dusulur (negatif quantity/total); usdtry alanina maliyet-
-// agirlikli ortalama kur yazilir ki TL maliyet de ayni oranda korunsun.
-// Komisyon alinmaz (diger siniflardaki cekimle ayni: ek masraf yok).
-function readUsWithdrawal(body) {
-  const { trade_date, symbol } = body || {};
-  const quantity = Number((body || {}).quantity);
-  if (!trade_date || !symbol || !(quantity > 0)) return null;
-  return { trade_date, symbol: symbol.trim().toUpperCase(), qty: quantity };
+// ---- ABD SATIS ---- (ortak mantik yukarida: readSale / planSale)
+// Komisyon alimdaki gibi SABIT USD. usdtry alanina maliyet-agirlikli ortalama kur
+// (costTry / net costUsd) yazilir ki TL maliyet de USD maliyetle ayni oranda dussun.
+async function saveUsSale(req, res, id) {
+  const s = readSale(req.body);
+  if (s.error) return res.status(400).json({ error: s.error });
+  const comm = Number((req.body || {}).commission) || 0;
+  if (comm < 0) return res.status(400).json({ error: 'Komisyon gecerli olmali' });
+  const uid = req.session.userId;
+  try {
+    if (id) {
+      const ex = await db.query(`SELECT id FROM us_purchases WHERE id=$1 AND user_id=$2 AND kind='withdraw'`, [id, uid]);
+      if (!ex.rows.length) return res.status(404).json({ error: 'Kayit bulunamadi' });
+    }
+    const t = await usportfolio.currentTotals(uid, s.symbol, id || undefined);
+    const plan = planSale(s.qty, t.qty, t.costUsd, t.avgCostUsd, 1e6);
+    if (plan.error) return res.status(400).json({ error: plan.error });
+    const proceeds = Math.round((plan.qty * s.price - comm) * 1e6) / 1e6;
+    const pnl = Math.round((proceeds - plan.cost) * 1e6) / 1e6;
+    const note = `Satış: ${plan.qty} × $${s.price}`;
+
+    const row = await inTransaction(async (c) => {
+      const r = id
+        ? await c.query(
+            `UPDATE us_purchases SET trade_date=$1, symbol=$2, quantity=$3, price=$4, usdtry=$5,
+                    commission=$6, total=$7
+              WHERE id=$8 AND user_id=$9 AND kind='withdraw' RETURNING *`,
+            [s.trade_date, s.symbol, -plan.qty, s.price, t.avgRateTry || null, comm, -plan.cost, id, uid]
+          )
+        : await c.query(
+            `INSERT INTO us_purchases (user_id, trade_date, symbol, quantity, price, usdtry, commission, total, kind)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'withdraw') RETURNING *`,
+            [uid, s.trade_date, s.symbol, -plan.qty, s.price, t.avgRateTry || null, comm, -plan.cost]
+          );
+      const p = r.rows[0];
+      await c.query('DELETE FROM us_cash_movements WHERE purchase_id=$1 AND user_id=$2', [p.id, uid]);
+      await c.query(
+        `INSERT INTO us_cash_movements (user_id, move_date, amount, kind, symbol, note, purchase_id)
+         VALUES ($1,$2,$3,'sale',$4,$5,$6)`,
+        [uid, s.trade_date, pnl, s.symbol, note, p.id]
+      );
+      return p;
+    });
+    res.json({ ...row, proceeds, cost: plan.cost, pnl, full: plan.full });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: id ? 'Guncellenemedi' : 'Satis kaydedilemedi' });
+  }
 }
 
-app.post('/api/us/withdrawals', requireAuth, async (req, res) => {
-  const w = readUsWithdrawal(req.body);
-  if (!w) return res.status(400).json({ error: 'Tarih, hisse ve adet gerekli' });
-  try {
-    const { qty: available, avgCostUsd, avgRateTry } = await usportfolio.currentTotals(req.session.userId, w.symbol);
-    if (w.qty > available + 1e-6) {
-      return res.status(400).json({ error: `Yetersiz bakiye: elinizde ${available} ${w.symbol} var` });
-    }
-    const total = -Math.round(w.qty * avgCostUsd * 1e6) / 1e6;
-    const r = await db.query(
-      `INSERT INTO us_purchases (user_id, trade_date, symbol, quantity, price, usdtry, commission, total, kind)
-       VALUES ($1,$2,$3,$4,$5,$6,0,$7,'withdraw') RETURNING *`,
-      [req.session.userId, w.trade_date, w.symbol, -w.qty, avgCostUsd, avgRateTry || null, total]
-    );
-    res.json(r.rows[0]);
-  } catch (err) {
-    console.error(err);
-    res.status(500).json({ error: 'Cekim kaydedilemedi' });
-  }
-});
-
-app.put('/api/us/withdrawals/:id', requireAuth, async (req, res) => {
-  const w = readUsWithdrawal(req.body);
-  if (!w) return res.status(400).json({ error: 'Tarih, hisse ve adet gerekli' });
-  try {
-    const id = Number(req.params.id);
-    const existing = await db.query(
-      `SELECT id FROM us_purchases WHERE id=$1 AND user_id=$2 AND kind='withdraw'`,
-      [id, req.session.userId]
-    );
-    if (!existing.rows.length) return res.status(404).json({ error: 'Kayit bulunamadi' });
-    // Bu cekim hic olmasaydi mevcut bakiye/ortalama maliyet ne olurdu?
-    const { qty: available, avgCostUsd, avgRateTry } = await usportfolio.currentTotals(req.session.userId, w.symbol, id);
-    if (w.qty > available + 1e-6) {
-      return res.status(400).json({ error: `Yetersiz bakiye: elinizde ${available} ${w.symbol} var` });
-    }
-    const total = -Math.round(w.qty * avgCostUsd * 1e6) / 1e6;
-    const r = await db.query(
-      `UPDATE us_purchases SET trade_date=$1, symbol=$2, quantity=$3, price=$4, usdtry=$5, total=$6
-        WHERE id=$7 AND user_id=$8 AND kind='withdraw' RETURNING *`,
-      [w.trade_date, w.symbol, -w.qty, avgCostUsd, avgRateTry || null, total, id, req.session.userId]
-    );
-    res.json(r.rows[0]);
-  } catch (err) {
-    console.error(err);
-    res.status(500).json({ error: 'Guncellenemedi' });
-  }
-});
+app.post('/api/us/withdrawals', requireAuth, (req, res) => saveUsSale(req, res, null));
+app.put('/api/us/withdrawals/:id', requireAuth, (req, res) => saveUsSale(req, res, Number(req.params.id)));
 
 // ---- ABD nakit/temettu ----
 app.get('/api/us/cash', requireAuth, async (req, res) => {
@@ -1490,10 +1528,10 @@ app.put('/api/us/cash/:id', requireAuth, async (req, res) => {
   try {
     const r = await db.query(
       `UPDATE us_cash_movements SET move_date=$1, amount=$2, kind=$3, symbol=$4, note=$5
-        WHERE id=$6 AND user_id=$7 RETURNING *`,
+        WHERE id=$6 AND user_id=$7 AND purchase_id IS NULL RETURNING *`,
       [move_date, amt, kind, sym, note || null, req.params.id, req.session.userId]
     );
-    if (!r.rows.length) return res.status(404).json({ error: 'Kayit bulunamadi' });
+    if (!r.rows.length) return res.status(404).json({ error: 'Kayit bulunamadi (satışa bağlı kayıtlar satıştan düzenlenir)' });
     res.json(r.rows[0]);
   } catch (err) {
     console.error(err);
@@ -1503,7 +1541,11 @@ app.put('/api/us/cash/:id', requireAuth, async (req, res) => {
 
 app.delete('/api/us/cash/:id', requireAuth, async (req, res) => {
   try {
-    await db.query('DELETE FROM us_cash_movements WHERE id=$1 AND user_id=$2', [req.params.id, req.session.userId]);
+    const r = await db.query(
+      'DELETE FROM us_cash_movements WHERE id=$1 AND user_id=$2 AND purchase_id IS NULL',
+      [req.params.id, req.session.userId]
+    );
+    if (!r.rowCount) return res.status(400).json({ error: 'Bu kayıt bir satışa bağlı; satış kaydından silin' });
     res.json({ ok: true });
   } catch (err) {
     console.error(err);
