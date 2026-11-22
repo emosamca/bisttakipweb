@@ -34,14 +34,18 @@ SESSION_SECRET=...        # production'da mutlaka değiştirin
 DEFAULT_USER=        # ilk açılışta oluşturulur
 DEFAULT_PASSWORD=
 
-# E-posta (dogrulama ve sifre sifirlama kodlari) - Zoho
-SMTP_HOST=smtppro.zoho.eu
+# E-posta (dogrulama ve sifre sifirlama kodlari) - Resend SMTP
+SMTP_HOST=smtp.resend.com
 SMTP_PORT=465             # 465: SSL, 587: STARTTLS
-SMTP_USER=iletisim@portfoyum.win
-SMTP_PASS=                # Zoho hesap/uygulama sifresi
-MAIL_FROM=                # istege bagli, varsayilan: "Portföyüm" <SMTP_USER>
-IMAP_HOST=imap.zoho.eu    # bilgi amacli; uygulama yalnizca SMTP ile gonderir
+SMTP_USER=resend          # Resend'de kullanici adi her zaman "resend"
+SMTP_PASS=                # Resend API anahtari (re_..., yalnizca "Sending access")
+MAIL_FROM="Portföyüm" <noreply@portfoyum.win>   # istege bagli, varsayilan budur
 ```
+
+> Gönderim Resend üzerinden yapılır; `noreply@portfoyum.win` bir posta kutusu
+> değildir, yalnızca gönderen adrestir. `portfoyum.win` Resend'de doğrulanmıştır:
+> Cloudflare DNS'te `resend._domainkey` (DKIM, TXT), `send` (MX + SPF TXT) ve
+> `_dmarc` kayıtları bulunur (hepsi "DNS only", proxy kapalı).
 
 > E-postası olmayan kullanıcılar giriş yaptıklarında e-posta adreslerini girip
 > adrese gelen kodla doğrulamadan devam edemez. Doğrulamadan sonra girişte

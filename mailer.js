@@ -1,10 +1,10 @@
-// SMTP ile e-posta gonderimi (Zoho: smtppro.zoho.eu, 465/SSL)
+// SMTP ile e-posta gonderimi (Resend: smtp.resend.com, 465/SSL, kullanici "resend", sifre API anahtari)
 // .env: SMTP_HOST, SMTP_PORT (varsayilan 465), SMTP_USER, SMTP_PASS, MAIL_FROM (istege bagli)
 const nodemailer = require('nodemailer');
 
 const { SMTP_HOST, SMTP_USER, SMTP_PASS } = process.env;
 const SMTP_PORT = Number(process.env.SMTP_PORT) || 465;
-const MAIL_FROM = process.env.MAIL_FROM || (SMTP_USER ? `"Portföyüm" <${SMTP_USER}>` : '');
+const MAIL_FROM = process.env.MAIL_FROM || '"Portföyüm" <noreply@portfoyum.win>';
 
 let transporter = null;
 
