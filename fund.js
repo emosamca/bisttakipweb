@@ -147,6 +147,34 @@ async function computeFund(userId) {
     return usdBase && v ? v / usdBase : null;
   };
 
+  // ---- Faiz benchmark: TCMB agirlikli ortalama fonlama maliyeti ----
+  // "Para baslangicta faize konsaydi": her takvim gunu o gunun (tatilde son is
+  // gununun) yillik oraniyla (1+oran/36500) birikir. Carpan 1'den baslar.
+  let frRows = [];
+  try {
+    frRows = (await db.query('SELECT date, rate FROM funding_rates WHERE date <= CURRENT_DATE ORDER BY date')).rows
+      .map((r) => ({ date: r.date, rate: Number(r.rate) }));
+  } catch (e) {
+    if (e.code !== '42P01') throw e;
+  }
+  const today = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+  const rateFactorByDate = new Map(); // 'YYYY-MM-DD' -> o gunun basindaki carpan
+  let lastRate = null;
+  if (frRows.length) {
+    let f = 1, j = 0;
+    const d = new Date(startDate + 'T00:00:00Z');
+    const end = new Date(today + 'T00:00:00Z');
+    while (j < frRows.length && frRows[j].date <= startDate) lastRate = frRows[j++].rate;
+    if (lastRate == null) lastRate = frRows[0].rate; // erken donem: ilk orani geriye tasi
+    for (; d <= end; d.setUTCDate(d.getUTCDate() + 1)) {
+      const ds = d.toISOString().slice(0, 10);
+      while (j < frRows.length && frRows[j].date <= ds) lastRate = frRows[j++].rate;
+      rateFactorByDate.set(ds, f);
+      f *= 1 + lastRate / 36500;
+    }
+  }
+  const rateAt = (date) => (rateFactorByDate.size ? rateFactorByDate.get(date) ?? null : null);
+
   // ---- Gunluk seri ----
   const unitsAt = (date) => {
     let u = 0;
@@ -187,6 +215,7 @@ async function computeFund(userId) {
       contributed: contrib,
       inflation: tufeStart && ts ? ts / tufeStart : null,
       usd: usdAt(date),
+      rate: rateAt(date),
     });
   }
 
@@ -195,7 +224,7 @@ async function computeFund(userId) {
   const liveValue = sum.totalAssets != null ? sum.totalAssets : series.length ? series[series.length - 1].value : 0;
   const currentPrice = units > 0 ? liveValue / units : 1;
   const avgCost = units > 0 ? contributions / units : 1;
-  const today = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+  const rateNow = rateAt(today);
   const inflNow = tufeStart && tufeAt(today) ? tufeAt(today) / tufeStart : series.length ? series[series.length - 1].inflation : null;
   // Guncel kur: fx_rates'teki en son kayit; yoksa gecmisteki son deger
   let usdNow = null;
@@ -213,13 +242,15 @@ async function computeFund(userId) {
     last.price = currentPrice; last.value = liveValue; last.avgCost = avgCost;
     if (usdNow != null) last.usd = usdNow;
   } else {
-    series.push({ date: today, price: currentPrice, avgCost, value: liveValue, units, contributed: contributions, inflation: inflNow, usd: usdNow });
+    series.push({ date: today, price: currentPrice, avgCost, value: liveValue, units, contributed: contributions, inflation: inflNow, usd: usdNow, rate: rateNow });
   }
 
   const gainPct = avgCost > 0 ? (currentPrice / avgCost - 1) * 100 : 0;
   const realReturnPct = inflNow && currentPrice ? (currentPrice / inflNow - 1) * 100 : null;
   // Dolara karsi getiri: birim fiyat USD carpaninin ne kadar ustunde/altinda
   const vsUsdPct = usdNow && currentPrice ? (currentPrice / usdNow - 1) * 100 : null;
+  // Faize karsi getiri: birim fiyat faiz carpaninin ne kadar ustunde/altinda
+  const vsRatePct = rateNow && currentPrice ? (currentPrice / rateNow - 1) * 100 : null;
 
   // ---- Getiri metrikleri ----
   // TWR: birim fiyat 1'den basladigi icin kumulatif zaman-agirlikli getiri = fiyat-1.
@@ -250,6 +281,10 @@ async function computeFund(userId) {
     usdFactor: usdNow,                                          // baslangictan bugune USD carpani (1->X)
     vsUsdPct,
     hasUsd: usdBase != null,
+    rateFactor: rateNow,                                        // baslangictan bugune faiz carpani (1->X)
+    vsRatePct,
+    currentFundingRate: lastRate,                               // en son yillik fonlama maliyeti %
+    hasRate: rateFactorByDate.size > 0,
     daysHeld,
     twrCumPct,
     twrAnnualPct,

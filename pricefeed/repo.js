@@ -156,8 +156,22 @@ async function upsertTufe(rates) {
   return r.rowCount;
 }
 
+// Gunluk fonlama maliyetlerini yazar; degismeyen satira dokunmaz.
+async function upsertFundingRates(rows) {
+  if (!rows.length) return 0;
+  const r = await db.query(
+    `INSERT INTO funding_rates (date, rate, updated_at)
+     SELECT date, rate, now() FROM unnest($1::date[], $2::numeric[]) AS t(date, rate)
+     ON CONFLICT (date) DO UPDATE SET rate = EXCLUDED.rate, updated_at = now()
+     WHERE funding_rates.rate IS DISTINCT FROM EXCLUDED.rate`,
+    [rows.map((x) => x.date), rows.map((x) => x.rate)]
+  );
+  return r.rowCount;
+}
+
 module.exports = {
   upsertTufe,
+  upsertFundingRates,
   getSymbols,
   updatePrice,
   ensureNewRowTrigger,

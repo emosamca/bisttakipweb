@@ -349,6 +349,14 @@ CREATE TABLE IF NOT EXISTS tufe (
   updated_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+-- TCMB agirlikli ortalama fonlama maliyeti (yillik %, is gunu; EVDS TP.APIFON4).
+-- Fon sayfasinda "faizde dursaydi" kiyasi icin; gunluk (1+oran/36500) ile birikir.
+CREATE TABLE IF NOT EXISTS funding_rates (
+  date        DATE PRIMARY KEY,
+  rate        NUMERIC(10,4) NOT NULL,
+  updated_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
 -- Kullanicinin kazandigi basarimlar (kupalar). Tanimlar kodda; burada sadece kazanim.
 CREATE TABLE IF NOT EXISTS user_achievements (
   user_id          INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,

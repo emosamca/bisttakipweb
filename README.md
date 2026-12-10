@@ -185,6 +185,11 @@ sadece anahtar gerekir (.env):
 EVDS_API_KEY=...   # evds3.tcmb.gov.tr profilinden
 ```
 
+Aynı anahtarla TCMB **ağırlıklı ortalama fonlama maliyeti** (`TP.APIFON4`, iş günü)
+`funding_rates` tablosuna çekilir. Fon sayfasındaki "Faize Karşı" kartı ve grafikteki
+mor "Faiz" çizgisi, paranın başlangıçta bu faize konsaydı ne olacağını gösterir:
+her takvim günü o günün (tatilde son iş gününün) oranıyla `×(1+oran/36500)` birikir.
+
 ## Hesaplama mantığı
 
 - **Nakit bakiye** = tüm nakit/temettü girişleri − tüm alım toplamları

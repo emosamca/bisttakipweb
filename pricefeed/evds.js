@@ -44,4 +44,23 @@ async function getMonthlyRates(series, startYm) {
   return rates;
 }
 
-module.exports = { getMonthlyIndex, getMonthlyRates };
+// Is gunu serisi (or. TP.APIFON4): fromDate ('YYYY-MM-DD') dahil -> [{ date: 'YYYY-MM-DD', rate }]
+async function getDailySeries(series, fromDate) {
+  const c = config.tufe;
+  const [y, m, d] = fromDate.split('-');
+  const end = new Date();
+  const endStr = `${String(end.getDate()).padStart(2, '0')}-${String(end.getMonth() + 1).padStart(2, '0')}-${end.getFullYear() + 1}`;
+  const url = `${c.baseUrl}series=${series}&startDate=${d}-${m}-${y}&endDate=${endStr}&type=json`;
+  const data = await fetchJson(url, { headers: { key: c.apiKey } });
+  const field = series.replace(/\./g, '_');
+  const out = [];
+  for (const it of (data && data.items) || []) {
+    const p = String(it.Tarih || '').split('-'); // DD-MM-YYYY
+    const v = Number(it[field]);
+    if (p.length !== 3 || it[field] == null || !Number.isFinite(v) || v <= 0) continue;
+    out.push({ date: `${p[2]}-${p[1]}-${p[0]}`, rate: v });
+  }
+  return out.sort((a, b) => (a.date < b.date ? -1 : 1));
+}
+
+module.exports = { getMonthlyIndex, getMonthlyRates, getDailySeries };

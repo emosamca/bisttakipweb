@@ -4774,6 +4774,17 @@ function renderFund(d) {
     $('fCardUsd').className = 'card-value';
     $('fCardUsdSub').textContent = d.hasUsd ? '' : 'Kur geçmişi yok';
   }
+  if (d.vsRatePct != null) {
+    const fpos = d.vsRatePct >= 0;
+    $('fCardRate').textContent = `${fpos ? '▲' : '▼'} %${Math.abs(d.vsRatePct).toFixed(2)}`;
+    $('fCardRate').className = 'card-value ' + (fpos ? 'pos' : 'neg');
+    $('fCardRateSub').textContent =
+      `Faiz çarpanı: ${fund4(d.rateFactor)}×` + (d.currentFundingRate != null ? ` · güncel %${num(d.currentFundingRate)}` : '');
+  } else {
+    $('fCardRate').textContent = '—';
+    $('fCardRate').className = 'card-value';
+    $('fCardRateSub').textContent = d.hasRate ? '' : 'Faiz verisi yok';
+  }
   if (d.xirrPct != null) {
     const xpos = d.xirrPct >= 0;
     $('fCardXirr').textContent = `${xpos ? '▲' : '▼'} %${Math.abs(d.xirrPct).toFixed(2)}`;
@@ -4802,11 +4813,13 @@ function renderFundChart(series) {
   const innerW = W - pad.l - pad.r, innerH = H - pad.t - pad.b;
   const hasInfl = series.some((s) => s.inflation != null);
   const hasUsd = series.some((s) => s.usd != null);
+  const hasRate = series.some((s) => s.rate != null);
   const all = [];
   series.forEach((s) => {
     all.push(s.price, s.avgCost);
     if (s.inflation != null) all.push(s.inflation);
     if (s.usd != null) all.push(s.usd);
+    if (s.rate != null) all.push(s.rate);
   });
   let min = Math.min(...all), max = Math.max(...all);
   if (min === max) { min *= 0.99; max = max * 1.01 || 1; }
@@ -4832,6 +4845,7 @@ function renderFundChart(series) {
   paths += `<path d="${linePath('avgCost')}" fill="none" stroke="#8b949e" stroke-width="1.5" stroke-dasharray="5 4"/>`;
   if (hasInfl) paths += `<path d="${linePath('inflation')}" fill="none" stroke="#d29922" stroke-width="1.5"/>`;
   if (hasUsd) paths += `<path d="${linePath('usd')}" fill="none" stroke="#3fb950" stroke-width="1.5"/>`;
+  if (hasRate) paths += `<path d="${linePath('rate')}" fill="none" stroke="#a371f7" stroke-width="1.5"/>`;
   box.innerHTML = `<svg viewBox="0 0 ${W} ${H}">
     ${grid}
     ${paths}
@@ -4842,7 +4856,8 @@ function renderFundChart(series) {
     '<span class="cl-item"><span class="cl-line" style="background:#2f81f7"></span>Birim Fiyat</span>' +
     '<span class="cl-item"><span class="cl-line" style="background:#8b949e"></span>Maliyet</span>' +
     (hasInfl ? '<span class="cl-item"><span class="cl-line" style="background:#d29922"></span>Enflasyon</span>' : '') +
-    (hasUsd ? '<span class="cl-item"><span class="cl-line" style="background:#3fb950"></span>USD</span>' : '');
+    (hasUsd ? '<span class="cl-item"><span class="cl-line" style="background:#3fb950"></span>USD</span>' : '') +
+    (hasRate ? '<span class="cl-item"><span class="cl-line" style="background:#a371f7"></span>Faiz</span>' : '');
   attachChartTooltip(box, {
     series, W, H, pad, X,
     rows: (s) => {
@@ -4852,6 +4867,7 @@ function renderFundChart(series) {
       ];
       if (s.inflation != null) rows.push({ label: 'Enflasyon', color: '#d29922', y: Y(s.inflation), text: `₺${fund4(s.inflation)}` });
       if (s.usd != null) rows.push({ label: 'USD', color: '#3fb950', y: Y(s.usd), text: `₺${fund4(s.usd)}` });
+      if (s.rate != null) rows.push({ label: 'Faiz', color: '#a371f7', y: Y(s.rate), text: `₺${fund4(s.rate)}` });
       return rows;
     },
   });
