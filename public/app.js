@@ -277,6 +277,51 @@ $('logoutBtn').addEventListener('click', async () => {
   showLogin();
 });
 
+// ---- Mobil cekmece menu (dar ekranda kenar menusu soldan kayar) ----
+function setDrawer(open) {
+  document.body.classList.toggle('drawer-open', open);
+  $('menuToggle').setAttribute('aria-expanded', String(open));
+}
+$('menuToggle').addEventListener('click', () => setDrawer(!document.body.classList.contains('drawer-open')));
+$('drawerClose').addEventListener('click', () => setDrawer(false));
+$('drawerBackdrop').addEventListener('click', () => setDrawer(false));
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') setDrawer(false);
+});
+// Menudeki bir islem secilince (modal acilir) cekmeceyi kapat
+$('sidebar').addEventListener('click', (e) => {
+  if (e.target.closest('button') && e.target.closest('button').id !== 'drawerClose') setDrawer(false);
+});
+
+// ---- Mobil tablo gorunumu ----
+// Dar ekranda tablolar kart gibi alt alta dizilir; her hucre basligini
+// data-label'dan alir. Satirlar render fonksiyonlarinda innerHTML ile
+// uretildiginden etiketler tbody degisince otomatik eklenir.
+function labelTableCells(table) {
+  const heads = table.tHead ? [...table.tHead.rows[0].cells].map((th) => th.textContent.trim()) : [];
+  if (!heads.length) return;
+  for (const body of table.tBodies) {
+    for (const row of body.rows) {
+      let col = 0;
+      for (const cell of row.cells) {
+        const span = cell.colSpan || 1;
+        const label = span > 1 ? '' : heads[col] || '';
+        if (cell.dataset.label !== label) cell.dataset.label = label;
+        col += span;
+      }
+    }
+  }
+}
+document.querySelectorAll('table').forEach(labelTableCells);
+new MutationObserver((muts) => {
+  const tables = new Set();
+  for (const m of muts) {
+    const t = m.target.closest && m.target.closest('table');
+    if (t) tables.add(t);
+  }
+  tables.forEach(labelTableCells);
+}).observe(document.body, { childList: true, subtree: true });
+
 // ---- Modal kontrol ----
 const openModal = (id) => $(id).classList.remove('hidden');
 const closeModal = (id) => $(id).classList.add('hidden');
@@ -2296,6 +2341,13 @@ function switchDash(which) {
   if (isAchv) achievementsLoad();
   if (isGenel) genelLoadSummary();
   if (isGenelPct) genelPctLoad();
+  // Mobilde sekme cubugu yatay kayar: aktif sekmeyi gorunur alana getir
+  const tabsBar = $('dashTabs');
+  const activeTab = tabsBar.querySelector('.tab.active');
+  if (activeTab && tabsBar.scrollWidth > tabsBar.clientWidth) {
+    const left = activeTab.offsetLeft - (tabsBar.clientWidth - activeTab.offsetWidth) / 2;
+    tabsBar.scrollTo({ left: Math.max(0, left), behavior: 'smooth' });
+  }
 }
 $('tabGenel').addEventListener('click', () => switchDash('genel'));
 $('tabGenelPct').addEventListener('click', () => switchDash('genelpct'));

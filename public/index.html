@@ -2,7 +2,8 @@
 <html lang="tr">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0d1117" />
   <title>BIST Portföy Takip</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
@@ -52,7 +53,9 @@
 
   <!-- UYGULAMA -->
   <div id="appView" class="app hidden">
-    <aside class="sidebar">
+    <div id="drawerBackdrop" class="drawer-backdrop"></div>
+    <aside class="sidebar" id="sidebar">
+      <button type="button" class="x drawer-close" id="drawerClose" aria-label="Menüyü kapat">×</button>
       <div class="brand">📈 Portföy Takip</div>
       <div id="genelMenu" class="hidden">
         <button class="btn primary block" id="openCashHoldings">💵 Nakit Düzenleme</button>
@@ -108,7 +111,11 @@
     </aside>
 
     <main class="content">
-      <div class="dash-tabs">
+      <div class="topbar">
+        <button type="button" class="icon-btn" id="menuToggle" aria-label="Menü" aria-controls="sidebar" aria-expanded="false">☰</button>
+        <span class="topbar-brand">📈 Portföy Takip</span>
+      </div>
+      <div class="dash-tabs" id="dashTabs">
         <button class="tab active" id="tabGenel">🌐 Genel</button>
         <button class="tab" id="tabGenelPct">📉 Genel%</button>
         <button class="tab" id="tabBist">📊 BIST Dashboard</button>
