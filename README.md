@@ -55,6 +55,33 @@ MAIL_FROM="Portföyüm" <noreply@portfoyum.win>   # istege bagli, varsayilan bud
 > (` / `). Giriş yaptıktan sonra `.env`'deki şifreyi değiştirip
 > yeni kullanıcı oluşturmanız önerilir.
 
+### Test ortamı (yerel PostgreSQL)
+
+```bash
+npm run test:db       # canlı veritabanını yerel test veritabanına kopyalar
+npm run test:server   # uygulamayı http://localhost:3100 adresinde test verisiyle açar
+```
+
+Ayarlar `.env.test` dosyasındadır (depoya girmez):
+
+```
+DATABASE_URL=postgresql://postgres:PAROLA@127.0.0.1:5432/bisttakip_test
+PORT=3100
+SESSION_SECRET=...        # canlıdakinden farklı olsun
+DEFAULT_USER=...          # canlıdakiyle aynı
+PRICE_FEED_ENABLED=true
+DIVIDEND_ALERTS_ENABLED=true
+EVDS_API_KEY=...
+```
+
+- `test:db` canlıyı (`.env`) salt okunur açar. Test veritabanındaki her şeyi silip
+  canlının o anki haliyle değiştirir; veritabanı yoksa oluşturur.
+- İki komut da veritabanı adresi yerel değilse, adı `_test` ile bitmiyorsa veya
+  `BOT_TOKEN` / `SMTP_HOST` tanımlıysa çalışmaz. Testten Telegram ve e-posta gitmez.
+- Giriş, canlıdaki kullanıcı adı ve parolayla yapılır. Binance anahtarları canlının
+  `SESSION_SECRET` değeriyle şifreli olduğundan testte çözülemez.
+- `npm start` yerelde de `.env`'deki veritabanına, yani canlıya bağlanır.
+
 ### HTTPS (HTTP ile aynı anda)
 
 Sertifika tanımlanırsa uygulama `PORT` (HTTP) ile birlikte `HTTPS_PORT`'ta

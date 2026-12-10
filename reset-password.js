@@ -1,7 +1,7 @@
 // Sunucuda calisan parola kurtarma komutu (ornegin tek admin sifresini unutursa).
 // Kullanim: node reset-password.js <kullaniciadi|e-posta> [yeniSifre]
 // Sifre verilmezse rastgele gecici sifre uretilir; ilk giriste degistirmek zorunludur.
-require('dotenv').config();
+require('dotenv').config({ path: process.env.ENV_FILE || '.env' });
 
 const crypto = require('crypto');
 const bcrypt = require('bcryptjs');

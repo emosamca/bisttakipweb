@@ -6,7 +6,9 @@
   "type": "commonjs",
   "scripts": {
     "start": "node server.js",
-    "reset-password": "node reset-password.js"
+    "reset-password": "node reset-password.js",
+    "test:db": "node scripts/test-db-refresh.js",
+    "test:server": "node scripts/test-server.js"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",
