@@ -103,9 +103,9 @@ module.exports = {
     series: env.EVDS_TUFE_SERIES || 'TP.GENENDEKS.T1',
     startYm: env.TUFE_START || '2025-08',
     intervalSeconds: num(env.TUFE_INTERVAL_SECONDS, 3 * 3600),
-    // Fonlama maliyeti (TCMB agirlikli ortalama, yillik %, is gunu). Ayni anahtar,
-    // ayni tur icinde cekilir; TUFE_START ayinin 1'inden itibaren.
-    fundingSeries: env.EVDS_FUNDING_SERIES || 'TP.APIFON4',
+    // TCMB politika faizi (1 hafta vadeli repo, yillik %, is gunu). Ayni anahtarla
+    // cekilir; TUFE_START ayinin 1'inden itibaren.
+    policySeries: env.EVDS_POLICY_SERIES || 'TP.PY.P02.1H',
   },
 
   // Temettu bildirimleri (KAP) + Telegram/e-posta mesajlari (dividendalerts.js).

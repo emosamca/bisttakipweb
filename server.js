@@ -23,6 +23,7 @@ const telegram = require('./telegram');
 const mailer = require('./mailer');
 const achievements = require('./achievements');
 const fund = require('./fund');
+const fundcompare = require('./fundcompare');
 const fundsportfolio = require('./fundsportfolio');
 const pricefeed = require('./pricefeed');
 const dividendalerts = require('./dividendalerts');
@@ -2720,6 +2721,16 @@ app.get('/api/fund', requireAuth, async (req, res) => {
   }
 });
 
+// Alim bazinda kiyas: ayni para faizde / dolarda / hissede bugun ne eder
+app.get('/api/fund/compare', requireAuth, async (req, res) => {
+  try {
+    res.json(await fundcompare.computeCompare(req.session.userId));
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Kıyas hesaplanamadı' });
+  }
+});
+
 app.get('/api/tufe', requireAuth, async (req, res) => {
   try {
     const r = await db.query('SELECT ym, rate FROM tufe ORDER BY ym');
@@ -2730,7 +2741,23 @@ app.get('/api/tufe', requireAuth, async (req, res) => {
   }
 });
 
-// Aylik enflasyon EVDS'den otomatik yazilir (pricefeed/evds.js); elle yazma ucu yok.
+// Politika faizinin degistigi gunler (gunluk tablodan), yeniden eskiye. Ilk kayitta prev yok.
+app.get('/api/policy-rates', requireAuth, async (req, res) => {
+  try {
+    const r = await db.query(
+      `SELECT date, rate, prev
+       FROM (SELECT date, rate, lag(rate) OVER (ORDER BY date) AS prev FROM funding_rates) t
+       WHERE prev IS DISTINCT FROM rate
+       ORDER BY date DESC`
+    );
+    res.json(r.rows.map((x) => ({ date: x.date, rate: Number(x.rate), prev: x.prev === null ? null : Number(x.prev) })));
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Liste alınamadı' });
+  }
+});
+
+// Enflasyon ve politika faizi EVDS'den otomatik yazilir (pricefeed/evds.js); elle yazma ucu yok.
 
 // ===================== BAŞARIMLAR (achievements) =====================
 async function buildAchvContext(userId) {

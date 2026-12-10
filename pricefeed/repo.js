@@ -156,8 +156,8 @@ async function upsertTufe(rates) {
   return r.rowCount;
 }
 
-// Gunluk fonlama maliyetlerini yazar; degismeyen satira dokunmaz.
-async function upsertFundingRates(rows) {
+// Gunluk politika faizini yazar (tablo adi eski seriden kalma); degismeyen satira dokunmaz.
+async function upsertPolicyRates(rows) {
   if (!rows.length) return 0;
   const r = await db.query(
     `INSERT INTO funding_rates (date, rate, updated_at)
@@ -171,7 +171,7 @@ async function upsertFundingRates(rows) {
 
 module.exports = {
   upsertTufe,
-  upsertFundingRates,
+  upsertPolicyRates,
   getSymbols,
   updatePrice,
   ensureNewRowTrigger,

@@ -34,7 +34,7 @@ async function ensureSchema() {
 async function start() {
   if (config.tufe.apiKey) {
     workers.startTufe();
-    log.info(`TUFE + fonlama maliyeti: EVDS'den otomatik (${config.tufe.startYm} itibariyle).`);
+    log.info(`TUFE + politika faizi: EVDS'den otomatik (${config.tufe.startYm} itibariyle).`);
   } else {
     log.info('TUFE: EVDS_API_KEY yok, enflasyon otomatik cekilmiyor.');
   }

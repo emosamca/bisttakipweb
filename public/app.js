@@ -4724,6 +4724,7 @@ function renderAchvCard(a) {
 const fund4 = (n) => new Intl.NumberFormat('tr-TR', { minimumFractionDigits: 4, maximumFractionDigits: 4 }).format(Number(n) || 0);
 
 async function fundLoad() {
+  cmpLoad();
   let d;
   try {
     d = await api('/api/fund');
@@ -4779,7 +4780,7 @@ function renderFund(d) {
     $('fCardRate').textContent = `${fpos ? '▲' : '▼'} %${Math.abs(d.vsRatePct).toFixed(2)}`;
     $('fCardRate').className = 'card-value ' + (fpos ? 'pos' : 'neg');
     $('fCardRateSub').textContent =
-      `Faiz çarpanı: ${fund4(d.rateFactor)}×` + (d.currentFundingRate != null ? ` · güncel %${num(d.currentFundingRate)}` : '');
+      `Faiz çarpanı: ${fund4(d.rateFactor)}×` + (d.currentPolicyRate != null ? ` · güncel %${num(d.currentPolicyRate)}` : '');
   } else {
     $('fCardRate').textContent = '—';
     $('fCardRate').className = 'card-value';
@@ -4901,6 +4902,135 @@ function renderFundMonthly(series) {
     .join('');
 }
 
+// ---- Faize / dolara yatirsaydim kiyasi ----
+let cmpRows = [];
+let cmpPage = 1;
+// Sonuc filtresi; satis satiri ve eksik veri hicbirine girmez
+const CMP_RESULT = {
+  gain: (r) => r.stockValue >= r.amount,
+  loss: (r) => r.stockValue < r.amount,
+  beatUsd: (r) => r.usdValue != null && r.stockValue > r.usdValue,
+  beatInterest: (r) => r.interestValue != null && r.stockValue > r.interestValue,
+};
+const cmpSrcLabel = (s) => (s === 'withdraw' ? 'Satış' : s === 'dividend' ? 'Temettü (nakit)' : srcLabel(s));
+
+// Satirin bugun en cok eden secenegi; satis satirinda veya eksik veride yok
+function cmpBestOf(r) {
+  const v = { stock: r.stockValue, interest: r.interestValue, usd: r.usdValue };
+  if (r.source === 'withdraw' || Object.values(v).some((x) => x == null)) return null;
+  return Object.keys(v).reduce((a, b) => (v[b] > v[a] ? b : a));
+}
+
+function cmpFill(id, first, options) {
+  const sel = $(id);
+  const prev = sel.value;
+  sel.innerHTML = `<option value="">${first}</option>` + options.map(([v, t]) => `<option value="${esc(v)}">${esc(t)}</option>`).join('');
+  sel.value = options.some(([v]) => v === prev) ? prev : '';
+}
+
+async function cmpLoad() {
+  let d;
+  try {
+    d = await api('/api/fund/compare');
+  } catch (_) {
+    return;
+  }
+  cmpRows = d.rows.map((r) => ({ ...r, best: cmpBestOf(r) }));
+  const uniq = (f) => [...new Set(cmpRows.map(f).filter(Boolean))].sort();
+  cmpFill('cmpSymbol', 'Tüm Hisseler', uniq((r) => r.symbol).map((s) => [s, s]));
+  cmpFill('cmpSource', 'Tüm Kaynaklar', uniq((r) => r.source).map((s) => [s, cmpSrcLabel(s)]));
+  cmpFill('cmpMonth', 'Tüm Aylar', uniq((r) => r.date.slice(0, 7)).reverse().map((m) => [m, m]));
+  renderCmp();
+}
+
+function renderCmp() {
+  const f = { symbol: $('cmpSymbol').value, source: $('cmpSource').value, month: $('cmpMonth').value, result: $('cmpResult').value };
+  $('cmpClear').classList.toggle('hidden', !Object.values(f).some(Boolean));
+  const rows = cmpRows.filter(
+    (r) =>
+      (!f.symbol || r.symbol === f.symbol) && (!f.source || r.source === f.source) &&
+      (!f.month || r.date.startsWith(f.month)) && (!f.result || (r.source !== 'withdraw' && r.stockValue != null && CMP_RESULT[f.result](r)))
+  );
+  // Bir satirda veri eksikse o sutunun toplami yaniltmasin diye bos kalir
+  const sum = (k) => (rows.some((r) => r[k] == null) ? null : rows.reduce((s, r) => s + r[k], 0));
+  const invested = sum('amount');
+  const tot = { stock: sum('stockValue'), interest: sum('interestValue'), usd: sum('usdValue') };
+  const pct = (v, base) => {
+    if (v == null || !(base > 0)) return '';
+    const p = (v / base - 1) * 100;
+    return `<span class="${p >= 0 ? 'pos' : 'neg'}">${p >= 0 ? '+' : '−'}%${Math.abs(p).toFixed(2)}</span>`;
+  };
+
+  $('cmpInvested').textContent = rows.length ? tl(invested) : '—';
+  const div = rows.filter((r) => r.source === 'temettu' || r.source === 'dividend').reduce((s, r) => s + r.amount, 0);
+  $('cmpInvestedSub').textContent = rows.length ? `Kendi param ${tl(invested - div)} · Temettü ${tl(div)}` : '';
+  for (const [id, key] of [['cmpStock', 'stock'], ['cmpInterest', 'interest'], ['cmpUsd', 'usd']]) {
+    const v = rows.length ? tot[key] : null;
+    $(id).textContent = v == null ? '—' : tl(v);
+    let sub = v == null ? '' : pct(v, invested);
+    if (v != null && key !== 'stock' && tot.stock != null) {
+      const diff = v - tot.stock;
+      sub += ` · hisseden ${tl(Math.abs(diff))} ${diff >= 0 ? 'fazla' : 'az'}`;
+    }
+    if (v != null && key === 'usd') sub += ` · ${usd(sum('usdAmount'))}`;
+    $(id + 'Sub').innerHTML = sub;
+  }
+
+  const tb = $('cmpTable').querySelector('tbody');
+  if (!rows.length) {
+    tb.innerHTML = '<tr class="empty-row"><td colspan="11">Kayıt yok</td></tr>';
+    renderPager('cmpPager', 1, 0, () => {});
+    return;
+  }
+  const pages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
+  if (cmpPage > pages) cmpPage = pages;
+  const cell = (r, key, v) =>
+    v == null
+      ? '<td class="num">—</td>'
+      : `<td class="num">${r.best === key ? `<strong>${tl(v)}</strong>` : tl(v)} <small>${pct(v, r.amount)}</small></td>`;
+  // Farkli hisselerin adedi toplanmaz; tek hisse gorunuyorsa toplam adet yazilir
+  const qtyTotal = new Set(rows.map((r) => r.symbol)).size === 1 ? num(rows.reduce((s, r) => s + (r.qty || 0), 0)) : '';
+  const diffCell = (a, b) =>
+    a == null || b == null ? '<td class="num">—</td>' : `<td class="num ${a >= b ? 'pos' : 'neg'}">${tl(a - b)}</td>`;
+  tb.innerHTML =
+    rows
+      .slice((cmpPage - 1) * PAGE_SIZE, cmpPage * PAGE_SIZE)
+      .map(
+        (r) => `<tr>
+        <td>${r.date}</td>
+        <td><strong>${esc(r.symbol || '—')}</strong></td>
+        <td><span class="tag ${esc(r.source)}">${cmpSrcLabel(r.source)}</span></td>
+        <td class="num">${r.qty == null ? '—' : num(r.qty)}</td>
+        <td class="num">${tl(r.amount)}</td>
+        <td class="num">${r.policyRate == null ? '—' : '%' + num(r.policyRate)}</td>
+        <td class="num">${r.usdRate == null ? '—' : num(r.usdRate)}</td>
+        ${cell(r, 'stock', r.stockValue)}${cell(r, 'interest', r.interestValue)}${cell(r, 'usd', r.usdValue)}
+        ${diffCell(r.stockValue, r.interestValue)}
+      </tr>`
+      )
+      .join('') +
+    `<tr class="total-row">
+        <td colspan="3"><strong>Toplam (${rows.length} kayıt)</strong></td>
+        <td class="num"><strong>${qtyTotal}</strong></td>
+        <td class="num"><strong>${tl(invested)}</strong></td>
+        <td colspan="2"></td>
+        ${['stock', 'interest', 'usd'].map((k) => `<td class="num"><strong>${tot[k] == null ? '—' : tl(tot[k])}</strong> <small>${pct(tot[k], invested)}</small></td>`).join('')}
+        ${diffCell(tot.stock, tot.interest)}
+      </tr>`;
+  renderPager('cmpPager', cmpPage, rows.length, (p) => {
+    cmpPage = p;
+    renderCmp();
+  });
+}
+
+const CMP_FILTERS = ['cmpSymbol', 'cmpSource', 'cmpMonth', 'cmpResult'];
+const cmpRefilter = () => { cmpPage = 1; renderCmp(); };
+CMP_FILTERS.forEach((id) => $(id).addEventListener('change', cmpRefilter));
+$('cmpClear').addEventListener('click', () => {
+  CMP_FILTERS.forEach((id) => ($(id).value = ''));
+  cmpRefilter();
+});
+
 // ---- Enflasyon (TÜFE): EVDS'den otomatik, salt okunur ----
 async function openTufe() {
   await tufeLoad();
@@ -4933,6 +5063,30 @@ async function tufeLoad() {
     )
     .join('');
 }
+
+// ---- Politika faizi: EVDS'den otomatik, salt okunur ----
+$('openPolicyRates').addEventListener('click', async () => {
+  const rows = await api('/api/policy-rates'); // yeniden eskiye, yalnizca degisim gunleri
+  const tb = $('policyTable').querySelector('tbody');
+  if (!rows.length) {
+    tb.innerHTML = '<tr class="empty-row"><td colspan="4">Henüz veri yok (EVDS_API_KEY tanımlı mı?)</td></tr>';
+  } else {
+    const today = new Date().toLocaleDateString('sv'); // yerel YYYY-MM-DD
+    const days = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 86400000);
+    tb.innerHTML = rows
+      .map((r, i) => {
+        const diff = r.prev === null ? null : r.rate - r.prev;
+        return `<tr>
+        <td>${r.date.split('-').reverse().join('.')}</td>
+        <td class="num">${num(r.rate)}</td>
+        <td class="num">${diff === null ? 'başlangıç' : (diff > 0 ? '+' : '') + num(diff)}</td>
+        <td class="num">${days(r.date, i ? rows[i - 1].date : today)}${i ? '' : ' (sürüyor)'}</td>
+      </tr>`;
+      })
+      .join('');
+  }
+  openModal('policyModal');
+});
 
 // ---- Baslangic: oturum kontrolu ----
 (async () => {

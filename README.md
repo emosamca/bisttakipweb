@@ -212,10 +212,21 @@ sadece anahtar gerekir (.env):
 EVDS_API_KEY=...   # evds3.tcmb.gov.tr profilinden
 ```
 
-Aynı anahtarla TCMB **ağırlıklı ortalama fonlama maliyeti** (`TP.APIFON4`, iş günü)
-`funding_rates` tablosuna çekilir. Fon sayfasındaki "Faize Karşı" kartı ve grafikteki
+Aynı anahtarla TCMB **politika faizi** (1 hafta vadeli repo, `TP.PY.P02.1H`, iş günü)
+`funding_rates` tablosuna çekilir; faizin değiştiği günler fon sayfasında soldaki
+"Politika Faizi" menüsünde listelenir. Fon sayfasındaki "Faize Karşı" kartı ve grafikteki
 mor "Faiz" çizgisi, paranın başlangıçta bu faize konsaydı ne olacağını gösterir:
-her takvim günü o günün (tatilde son iş gününün) oranıyla `×(1+oran/36500)` birikir.
+her takvim günü o günün (tatilde son iş gününün) oranıyla, %17,5 stopaj düşülerek
+birikir: `×(1+oran×0,825/36500)`. Stopaj oranı `rates.js` içindeki `WITHHOLDING_PCT`.
+
+### Faize veya dolara yatırsaydım
+
+Fon sayfasında, Aylık Özet'in altındaki liste (`fundcompare.js`, `GET /api/fund/compare`)
+her alımın tutarı için aynı paranın bugün hissede, faizde ve dolarda ne edeceğini gösterir.
+Faiz, alım gününden bugüne politika faiziyle, %17,5 stopaj düşülerek günlük birikir. Dolar,
+alımdaki kur, o yoksa o günkü kur üzerinden hesaplanır. "Temettü" kaynaklı alımlar
+temettü parası sayılır; henüz alıma dönmemiş temettü ayrı satır olur. Satış, aynı gün
+faizden ve dolardan da para çekilmiş gibi eksi satırdır.
 
 ### Temettü bildirimleri (KAP → Telegram + e-posta)
 

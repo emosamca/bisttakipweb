@@ -74,6 +74,7 @@
       </div>
       <div id="fundMenu" class="hidden">
         <button class="btn primary block" id="openTufe">📊 Enflasyon (TÜFE)</button>
+        <button class="btn block" id="openPolicyRates">🏦 Politika Faizi</button>
       </div>
       <div id="usMenu" class="hidden">
         <button class="btn primary block" id="usOpenPurchase">+ ABD Alım Ekle</button>
@@ -506,7 +507,7 @@
             <div class="card-sub" id="fCardUsdSub"></div>
           </div>
           <div class="card">
-            <div class="card-label">Faize Karşı (TCMB fonlama)</div>
+            <div class="card-label">Faize Karşı (politika faizi, net)</div>
             <div class="card-value" id="fCardRate">—</div>
             <div class="card-sub" id="fCardRateSub"></div>
           </div>
@@ -535,6 +536,62 @@
               <tbody></tbody>
             </table>
           </div>
+        </section>
+
+        <section class="panel">
+          <div class="panel-head">
+            <h3>Faize veya Dolara Yatırsaydım</h3>
+            <div class="filters">
+              <select id="cmpSymbol"><option value="">Tüm Hisseler</option></select>
+              <select id="cmpSource"><option value="">Tüm Kaynaklar</option></select>
+              <select id="cmpMonth"><option value="">Tüm Aylar</option></select>
+              <select id="cmpResult">
+                <option value="">Tüm Sonuçlar</option>
+                <option value="gain">Hisse kârda</option>
+                <option value="loss">Hisse zararda</option>
+                <option value="beatUsd">Hisse doları geçti</option>
+                <option value="beatInterest">Hisse faizi geçti</option>
+              </select>
+              <button type="button" class="btn ghost small hidden" id="cmpClear">Temizle</button>
+            </div>
+          </div>
+          <div class="cards">
+            <div class="card">
+              <div class="card-label">Yatırılan Para</div>
+              <div class="card-value" id="cmpInvested">—</div>
+              <div class="card-sub" id="cmpInvestedSub"></div>
+            </div>
+            <div class="card">
+              <div class="card-label">Hissede (gerçek)</div>
+              <div class="card-value" id="cmpStock">—</div>
+              <div class="card-sub" id="cmpStockSub"></div>
+            </div>
+            <div class="card">
+              <div class="card-label">Faizde Olsaydı (net)</div>
+              <div class="card-value" id="cmpInterest">—</div>
+              <div class="card-sub" id="cmpInterestSub"></div>
+            </div>
+            <div class="card">
+              <div class="card-label">Dolarda Olsaydı</div>
+              <div class="card-value" id="cmpUsd">—</div>
+              <div class="card-sub" id="cmpUsdSub"></div>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table id="cmpTable" class="compact">
+              <thead>
+                <tr>
+                  <th>Tarih</th><th>Hisse</th><th>Kaynak</th><th class="num">Adet</th><th class="num">Yatırılan</th>
+                  <th class="num">Politika Faizi</th><th class="num">$ Kur</th>
+                  <th class="num">Hissede Bugün</th><th class="num">Faizde Bugün</th><th class="num">Dolarda Bugün</th>
+                  <th class="num">Hisse − Faiz</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+          <div class="pager" id="cmpPager"></div>
+          <div class="card-sub">Faiz, politika faizinin her günkü oranıyla, %17,5 stopaj düşülerek günlük birikir; bankaların politika faizinden farklı oran vermesi hesaba katılmaz. Temettüyle yapılan alımlar da listededir, o temettü faize yatmış sayılır. Henüz hisse alınmamış temettü ayrı satırda görünür.</div>
         </section>
       </div><!-- /fundDash -->
 
@@ -1973,6 +2030,23 @@
       <div class="table-wrap">
         <table id="tufeTable">
           <thead><tr><th>Ay</th><th class="num">Aylık %</th><th class="num">Kümülatif</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- POLİTİKA FAİZİ MODAL: EVDS'den otomatik, salt okunur -->
+  <div id="policyModal" class="modal hidden">
+    <div class="modal-card wide">
+      <div class="modal-head">
+        <h3>TCMB Politika Faizi</h3>
+        <button type="button" class="x" data-close>×</button>
+      </div>
+      <div class="info-box">Politika faizi (1 hafta vadeli repo, yıllık) TCMB EVDS'den <strong>otomatik</strong> alınır. Listede yalnızca faizin değiştiği günler görünür. Fon sayfasındaki faiz kıyası bu oranlarla her gün, <strong>%17,5 stopaj</strong> düşülerek birikir.</div>
+      <div class="table-wrap">
+        <table id="policyTable">
+          <thead><tr><th>Tarih</th><th class="num">Yıllık %</th><th class="num">Değişim (puan)</th><th class="num">Süre (gün)</th></tr></thead>
           <tbody></tbody>
         </table>
       </div>

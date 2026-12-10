@@ -349,8 +349,6 @@ CREATE TABLE IF NOT EXISTS tufe (
   updated_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
--- TCMB agirlikli ortalama fonlama maliyeti (yillik %, is gunu; EVDS TP.APIFON4).
--- Fon sayfasinda "faizde dursaydi" kiyasi icin; gunluk (1+oran/36500) ile birikir.
 -- KAP kar payi (temettu) bildirimleri (ORTAK; pricefeed/kap.js + dividendalerts.js).
 -- Her bildirim bir kez okunur; taksitler kap_dividends'e yazilir. Tarih/tutar
 -- olmayan bildirimler de (or. sadece YK karari) tekrar okunmasin diye kaydedilir.
@@ -376,6 +374,9 @@ CREATE TABLE IF NOT EXISTS kap_dividends (
 );
 CREATE INDEX IF NOT EXISTS kap_dividends_symbol_idx ON kap_dividends(symbol);
 
+-- TCMB politika faizi (1 hafta vadeli repo, yillik %, is gunu; EVDS TP.PY.P02.1H).
+-- Fon sayfasinda "faizde dursaydi" kiyasi icin; gunluk, stopaj dusulerek birikir (rates.js).
+-- Tablo adi, once kullanilan fonlama maliyeti serisinden kalma.
 CREATE TABLE IF NOT EXISTS funding_rates (
   date        DATE PRIMARY KEY,
   rate        NUMERIC(10,4) NOT NULL,

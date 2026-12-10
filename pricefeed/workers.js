@@ -291,8 +291,8 @@ function startTufe() {
     else log.debug(`[TUFE] degisiklik yok (son: ${last ? last.ym : '-'}).`);
   });
   every('FAIZ', c.intervalSeconds, null, async () => {
-    const rows = await evds.getDailySeries(c.fundingSeries, `${c.startYm}-01`);
-    const changed = await repo.upsertFundingRates(rows);
+    const rows = await evds.getDailySeries(c.policySeries, `${c.startYm}-01`);
+    const changed = await repo.upsertPolicyRates(rows);
     const last = rows[rows.length - 1];
     if (changed) log.info(`[FAIZ] ${changed} gun yazildi/guncellendi (son: ${last.date} %${last.rate}).`);
     else log.debug(`[FAIZ] degisiklik yok (son: ${last ? last.date : '-'}).`);

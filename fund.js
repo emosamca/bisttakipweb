@@ -5,6 +5,7 @@
 //   birim fiyati degistirir. Fon degeri = nakit + hisse (Toplam Varlik).
 const db = require('./db');
 const portfolio = require('./portfolio');
+const { localToday, loadPolicyRates, buildRateIndex } = require('./rates');
 
 // Ayni gun icinde olay onceligi: temettu/duzeltme -> katki -> alim
 const TP = { dividend: 0, adjust: 1, deposit: 2, buy: 3 };
@@ -147,32 +148,11 @@ async function computeFund(userId) {
     return usdBase && v ? v / usdBase : null;
   };
 
-  // ---- Faiz benchmark: TCMB agirlikli ortalama fonlama maliyeti ----
+  // ---- Faiz benchmark: TCMB politika faizi ----
   // "Para baslangicta faize konsaydi": her takvim gunu o gunun (tatilde son is
-  // gununun) yillik oraniyla (1+oran/36500) birikir. Carpan 1'den baslar.
-  let frRows = [];
-  try {
-    frRows = (await db.query('SELECT date, rate FROM funding_rates WHERE date <= CURRENT_DATE ORDER BY date')).rows
-      .map((r) => ({ date: r.date, rate: Number(r.rate) }));
-  } catch (e) {
-    if (e.code !== '42P01') throw e;
-  }
-  const today = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
-  const rateFactorByDate = new Map(); // 'YYYY-MM-DD' -> o gunun basindaki carpan
-  let lastRate = null;
-  if (frRows.length) {
-    let f = 1, j = 0;
-    const d = new Date(startDate + 'T00:00:00Z');
-    const end = new Date(today + 'T00:00:00Z');
-    while (j < frRows.length && frRows[j].date <= startDate) lastRate = frRows[j++].rate;
-    if (lastRate == null) lastRate = frRows[0].rate; // erken donem: ilk orani geriye tasi
-    for (; d <= end; d.setUTCDate(d.getUTCDate() + 1)) {
-      const ds = d.toISOString().slice(0, 10);
-      while (j < frRows.length && frRows[j].date <= ds) lastRate = frRows[j++].rate;
-      rateFactorByDate.set(ds, f);
-      f *= 1 + lastRate / 36500;
-    }
-  }
+  // gununun) yillik oraniyla, stopaj dusulerek birikir (rates.js). Carpan 1'den baslar.
+  const today = localToday();
+  const { factor: rateFactorByDate, last: lastRate } = buildRateIndex(await loadPolicyRates(), startDate, today);
   const rateAt = (date) => (rateFactorByDate.size ? rateFactorByDate.get(date) ?? null : null);
 
   // ---- Gunluk seri ----
@@ -283,7 +263,7 @@ async function computeFund(userId) {
     hasUsd: usdBase != null,
     rateFactor: rateNow,                                        // baslangictan bugune faiz carpani (1->X)
     vsRatePct,
-    currentFundingRate: lastRate,                               // en son yillik fonlama maliyeti %
+    currentPolicyRate: lastRate,                                // en son politika faizi (yillik %)
     hasRate: rateFactorByDate.size > 0,
     daysHeld,
     twrCumPct,
