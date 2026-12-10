@@ -24,6 +24,7 @@ const mailer = require('./mailer');
 const achievements = require('./achievements');
 const fund = require('./fund');
 const fundsportfolio = require('./fundsportfolio');
+const pricefeed = require('./pricefeed');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -3462,6 +3463,8 @@ async function ensureDefaultUser() {
     // Gunluk Telegram ozeti + snapshot: her dakika kontrol, saat gelince gunde bir kez
     // (snapshot yalnizca zamani gelince alinir; baslangic snapshot'i alinmaz)
     setInterval(dailyTick, 60 * 1000);
+    // Fiyat okuyucu (PRICE_FEED_ENABLED=true ise; eski .NET servisinin yerine)
+    await pricefeed.start().catch((e) => console.error('Fiyat okuyucu baslatilamadi:', e.message));
     const gunler = ['Pazar', 'Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi'];
     console.log(`Telegram bot ${telegram.configured() ? 'aktif' : 'KAPALI (BOT_TOKEN yok)'}; gunluk ozet ${SUMMARY_HOUR}:00, haftalik ozet ${gunler[WEEKLY_DAY]} ${SUMMARY_HOUR}:00`);
     startServers();

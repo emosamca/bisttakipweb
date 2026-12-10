@@ -139,6 +139,39 @@ pasta grafiği ve fiyat tablosu **otomatik** yenilenir — sayfayı yenilemeye g
 > arayüzünden mi yoksa Windows servisinden mi geldiği fark etmez; her iki durumda
 > da canlı güncelleme çalışır.
 
+## Dahili fiyat okuyucu (`pricefeed/`)
+
+Eski .NET Windows servisinin (`BistPriceService`) yaptığı işi artık web sunucusunun
+kendisi yapabilir. Aynı kaynaklardan aynı tablolara yazar:
+
+| Veri | Kaynak | Tablo | Sıklık |
+|---|---|---|---|
+| BIST hisseleri (+ geçmiş) | Yahoo `{SYM}.IS` | `prices`, `price_history` | 60 sn, hafta içi 10:00–18:30 TR; geçmiş 24 saatte bir |
+| ABD hisseleri (+ geçmiş) | Yahoo | `us_prices`, `us_price_history` | 60 sn, hafta içi (ET) |
+| USD/TRY (+ geçmiş) | Yahoo `USDTRY=X` | `fx_rates`, `fx_rates_history` | 300 sn, hafta içi |
+| Gram altın/gümüş | Yahoo `GC=F`/`SI=F` × USDTRY ÷ 31,1035 | `metal_prices` | 300 sn, hafta içi |
+| EUR/TRY | Yahoo `EURTRY=X` | `currency_prices` | 300 sn, hafta içi |
+| Kripto (USD) | Binance `{SYM}USDT` | `crypto_prices` | 60 sn, 7/24 |
+| TEFAS fonları | tefas.gov.tr API | `fund_prices` | Her gün 09:30 + açılışta; gelmeyenler 5 dk'da bir |
+
+Tabloya yeni sembol/fon eklenince (`price_new`, `us_price_new`, `fund_new` kanalları)
+fiyatı borsa saatine bakmadan hemen çekilir.
+
+**Açmak için** (.env):
+
+```
+PRICE_FEED_ENABLED=true
+# PRICE_FEED_DEBUG=true   # her tekil fiyatı logla
+```
+
+> **Önemli:** Açmadan önce eski Windows servisini durdurun
+> (`sc stop BistFiyatServisi`), iki kaynak aynı tablolara aynı anda yazmasın.
+> Birkaç gün sorunsuz çalıştıktan sonra `sc delete BistFiyatServisi` ile kaldırılabilir.
+
+Ayarlanabilir diğer anahtarlar `pricefeed/config.js` içinde listelidir
+(aralıklar, borsa saatleri, geçmiş başlangıç tarihleri). Kaynakları DB'ye
+yazmadan denemek için: `node scripts/pricefeed-dryrun.js THYAO AAPL BTC TTE`
+
 ## Hesaplama mantığı
 
 - **Nakit bakiye** = tüm nakit/temettü girişleri − tüm alım toplamları

@@ -1,4 +1,4 @@
-const { Pool, types } = require('pg');
+const { Pool, Client, types } = require('pg');
 
 // DATE (OID 1082) sutunlarini saat dilimi kaymasi olmadan duz 'YYYY-MM-DD' string dondur.
 types.setTypeParser(1082, (val) => val);
@@ -18,6 +18,7 @@ function buildPool(useSsl) {
 }
 
 let pool = buildPool(true);
+let useSsl = true; // init() SSL'siz baglanmaya dusunce false olur (LISTEN istemcisi de ayni ayari kullanir)
 
 // Baslangicta calisan baglanti testi; SSL basarisiz olursa SSL'siz dener.
 async function init() {
@@ -29,6 +30,7 @@ async function init() {
     console.warn('SSL ile baglanti basarisiz, SSL\'siz deneniyor:', err.message);
     await pool.end().catch(() => {});
     pool = buildPool(false);
+    useSsl = false;
     const client = await pool.connect();
     client.release();
     console.log('Veritabanina SSL\'siz baglanildi.');
@@ -600,29 +602,72 @@ async function migrate() {
   console.log('Tablolar hazir.');
 }
 
-// Bir kanali dinle (LISTEN/NOTIFY). Baglanti koparsa otomatik yeniden baglanir.
-async function listen(channel, onNotify) {
-  const connect = async () => {
+// LISTEN/NOTIFY: tum kanallar havuz DISINDAKI tek bir kalici baglantiyi paylasir.
+// (Eskiden her kanal havuzdan bir baglantiyi kalici tutuyordu; kanal sayisi havuz
+// boyutuna ulasinca oturum/API sorgulari "timeout exceeded when trying to connect"
+// ile dusuyordu.) Baglanti koparsa yeniden baglanip tum kanallari tekrar dinler.
+const listeners = new Map(); // kanal -> [handler]
+let listenClient = null;
+let listenConnecting = null;
+
+function connectListener() {
+  if (listenClient) return Promise.resolve(listenClient);
+  if (listenConnecting) return listenConnecting;
+  listenConnecting = (async () => {
+    const client = new Client({
+      connectionString,
+      ssl: useSsl ? { rejectUnauthorized: false } : false,
+      connectionTimeoutMillis: 10000,
+    });
     try {
-      const client = await pool.connect();
+      await client.connect();
       client.on('notification', (msg) => {
-        if (msg.channel === channel && typeof onNotify === 'function') onNotify(msg.payload);
+        for (const fn of listeners.get(msg.channel) || []) {
+          try { fn(msg.payload); } catch (e) { console.error(`NOTIFY ${msg.channel} isleyici hatasi:`, e.message); }
+        }
       });
-      const reconnect = () => {
+      let dropped = false;
+      const reconnect = (err) => {
+        if (dropped) return;
+        dropped = true;
+        if (err) console.warn('LISTEN baglantisi koptu, yeniden baglaniliyor:', err.message);
         try { client.removeAllListeners(); } catch (_) {}
-        try { client.release(true); } catch (_) {}
-        setTimeout(connect, 2000);
+        client.end().catch(() => {});
+        if (listenClient === client) listenClient = null;
+        setTimeout(() => connectListener().catch(() => {}), 2000);
       };
       client.on('error', reconnect);
-      client.on('end', reconnect);
-      await client.query(`LISTEN ${channel}`);
-      console.log(`LISTEN ${channel} aktif.`);
+      client.on('end', () => reconnect());
+      for (const ch of listeners.keys()) await client.query(`LISTEN ${ch}`);
+      listenClient = client;
+      return client;
     } catch (e) {
+      client.end().catch(() => {});
       console.warn('LISTEN baglanti hatasi, tekrar denenecek:', e.message);
-      setTimeout(connect, 3000);
+      setTimeout(() => connectListener().catch(() => {}), 3000);
+      throw e;
+    } finally {
+      listenConnecting = null;
     }
-  };
-  await connect();
+  })();
+  return listenConnecting;
+}
+
+async function listen(channel, onNotify) {
+  if (typeof onNotify !== 'function') return;
+  const isNew = !listeners.has(channel);
+  if (isNew) listeners.set(channel, []);
+  listeners.get(channel).push(onNotify);
+  if (!isNew) return;
+  try {
+    // Baglanti yeni kuruluyorsa tum kanallari (bu dahil) zaten dinler
+    const wasConnected = !!listenClient;
+    const client = await connectListener();
+    if (wasConnected) await client.query(`LISTEN ${channel}`);
+    console.log(`LISTEN ${channel} aktif.`);
+  } catch (e) {
+    // Yeniden baglanma zamanlandi; kanal listede, baglaninca dinlenecek
+  }
 }
 
 module.exports = {
