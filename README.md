@@ -172,6 +172,19 @@ Ayarlanabilir diğer anahtarlar `pricefeed/config.js` içinde listelidir
 (aralıklar, borsa saatleri, geçmiş başlangıç tarihleri). Kaynakları DB'ye
 yazmadan denemek için: `node scripts/pricefeed-dryrun.js THYAO AAPL BTC TTE`
 
+### Aylık enflasyon (TÜFE)
+
+Fon sayfasındaki reel getiri için aylık enflasyon TCMB EVDS'den otomatik alınır
+(`pricefeed/evds.js` → `tufe` tablosu). Seri `TP.GENENDEKS.T1` (Genel endeks,
+2003=100); oran = endeks / önceki ay − 1. `TUFE_START` (varsayılan `2025-08`)
+ayından itibaren yazılır, 3 saatte bir kontrol edilir; TÜİK ayın 3'ünde
+açıkladığında yeni ay aynı gün eklenir. `PRICE_FEED_ENABLED`'dan bağımsızdır,
+sadece anahtar gerekir (.env):
+
+```
+EVDS_API_KEY=...   # evds3.tcmb.gov.tr profilinden
+```
+
 ## Hesaplama mantığı
 
 - **Nakit bakiye** = tüm nakit/temettü girişleri − tüm alım toplamları

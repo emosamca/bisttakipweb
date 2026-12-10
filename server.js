@@ -2729,33 +2729,7 @@ app.get('/api/tufe', requireAuth, async (req, res) => {
   }
 });
 
-app.put('/api/tufe', requireAuth, async (req, res) => {
-  const { ym, rate } = req.body || {};
-  if (!ym || !/^\d{4}-\d{2}$/.test(ym)) return res.status(400).json({ error: 'Ay YYYY-MM biçiminde olmalı' });
-  const v = Number(rate);
-  if (!Number.isFinite(v) || v <= -100) return res.status(400).json({ error: 'Geçerli bir aylık enflasyon oranı (%) girin' });
-  try {
-    await db.query(
-      `INSERT INTO tufe (ym, rate, updated_at) VALUES ($1,$2, now())
-       ON CONFLICT (ym) DO UPDATE SET rate=EXCLUDED.rate, updated_at=now()`,
-      [ym, v]
-    );
-    res.json({ ok: true });
-  } catch (err) {
-    console.error(err);
-    res.status(500).json({ error: 'Kaydedilemedi' });
-  }
-});
-
-app.delete('/api/tufe/:ym', requireAuth, async (req, res) => {
-  try {
-    await db.query('DELETE FROM tufe WHERE ym=$1', [req.params.ym]);
-    res.json({ ok: true });
-  } catch (err) {
-    console.error(err);
-    res.status(500).json({ error: 'Silinemedi' });
-  }
-});
+// Aylik enflasyon EVDS'den otomatik yazilir (pricefeed/evds.js); elle yazma ucu yok.
 
 // ===================== BAŞARIMLAR (achievements) =====================
 async function buildAchvContext(userId) {

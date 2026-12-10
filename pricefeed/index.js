@@ -32,6 +32,13 @@ async function ensureSchema() {
 }
 
 async function start() {
+  if (config.tufe.apiKey) {
+    workers.startTufe();
+    log.info(`TUFE: EVDS'den otomatik (${config.tufe.startYm} itibariyle).`);
+  } else {
+    log.info('TUFE: EVDS_API_KEY yok, enflasyon otomatik cekilmiyor.');
+  }
+
   if (!config.enabled) {
     log.info('KAPALI (PRICE_FEED_ENABLED=true degil); fiyatlari harici servis yaziyor olmali.');
     return;

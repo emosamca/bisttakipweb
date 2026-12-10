@@ -142,7 +142,22 @@ async function markFundPriceZero(table, code, title) {
   );
 }
 
+// Aylik enflasyon oranlarini (%) tufe tablosuna yazar; degismeyen satira dokunmaz.
+// Degisen/eklenen satir sayisini dondurur.
+async function upsertTufe(rates) {
+  if (!rates.length) return 0;
+  const r = await db.query(
+    `INSERT INTO tufe (ym, rate, updated_at)
+     SELECT ym, rate, now() FROM unnest($1::text[], $2::numeric[]) AS t(ym, rate)
+     ON CONFLICT (ym) DO UPDATE SET rate = EXCLUDED.rate, updated_at = now()
+     WHERE tufe.rate IS DISTINCT FROM EXCLUDED.rate`,
+    [rates.map((x) => x.ym), rates.map((x) => x.rate)]
+  );
+  return r.rowCount;
+}
+
 module.exports = {
+  upsertTufe,
   getSymbols,
   updatePrice,
   ensureNewRowTrigger,

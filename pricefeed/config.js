@@ -93,6 +93,18 @@ module.exports = {
     perSymbolDelayMs: 100,
   },
 
+  // Aylik enflasyon (TUFE): TCMB EVDS'den. EVDS_API_KEY varsa PRICE_FEED_ENABLED'dan
+  // bagimsiz calisir (eski .NET servisi bu tabloya yazmiyor, cakisma yok).
+  // TP.GENENDEKS.T1 = Genel endeks (2003=100); 2003'ten bugune kesintisiz, oranlar
+  // yeni baz (2025=100) seriyle ayni.
+  tufe: {
+    apiKey: env.EVDS_API_KEY || '',
+    baseUrl: 'https://evds3.tcmb.gov.tr/igmevdsms-dis/',
+    series: env.EVDS_TUFE_SERIES || 'TP.GENENDEKS.T1',
+    startYm: env.TUFE_START || '2025-08',
+    intervalSeconds: num(env.TUFE_INTERVAL_SECONDS, 3 * 3600),
+  },
+
   funds: {
     table: 'fund_prices',
     newFundChannel: 'fund_new',

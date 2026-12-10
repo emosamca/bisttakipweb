@@ -73,7 +73,7 @@
         <button class="btn block" id="openCalc">🧮 Hesap Makinesi</button>
       </div>
       <div id="fundMenu" class="hidden">
-        <button class="btn primary block" id="openTufe">📊 TÜFE Girişi</button>
+        <button class="btn primary block" id="openTufe">📊 Enflasyon (TÜFE)</button>
       </div>
       <div id="usMenu" class="hidden">
         <button class="btn primary block" id="usOpenPurchase">+ ABD Alım Ekle</button>
@@ -1957,31 +1957,17 @@
     </form>
   </div>
 
-  <!-- TÜFE GİRİŞİ MODAL (aylık enflasyon endeksi) -->
+  <!-- ENFLASYON (TÜFE) MODAL: EVDS'den otomatik, salt okunur -->
   <div id="tufeModal" class="modal hidden">
     <div class="modal-card wide">
       <div class="modal-head">
-        <h3>TÜFE Endeksi Girişi</h3>
+        <h3>Aylık Enflasyon (TÜFE)</h3>
         <button type="button" class="x" data-close>×</button>
       </div>
-      <form id="tufeForm">
-        <div class="grid2">
-          <label>Ay
-            <input type="month" id="tfYm" required />
-          </label>
-          <label>Aylık Enflasyon (%)
-            <input type="number" id="tfRate" step="any" placeholder="örn. 1,71" required />
-          </label>
-        </div>
-        <div class="info-box">O ayın <strong>aylık enflasyon oranını %</strong> olarak girin (örn. 1,71). Sistem her ay <strong>×(1+oran/100)</strong> ile kümülatif enflasyonu hesaplayıp fon birim fiyatıyla karşılaştırır. Deflasyon için eksi girebilirsiniz (örn. -0,5).</div>
-        <div class="modal-foot">
-          <button type="submit" class="btn primary">Kaydet</button>
-        </div>
-        <div class="error hidden" id="tfError"></div>
-      </form>
+      <div class="info-box">Aylık enflasyon, TÜİK'in ayın 3'ünde açıkladığı TÜFE verisinden <strong>otomatik</strong> alınır (TCMB EVDS). Yeni ay, açıklandığı gün birkaç saat içinde eklenir. Kümülatif değer her ay <strong>×(1+oran/100)</strong> ile hesaplanır ve fon birim fiyatıyla karşılaştırılır.</div>
       <div class="table-wrap">
         <table id="tufeTable">
-          <thead><tr><th>Ay</th><th class="num">Aylık %</th><th class="num">Kümülatif</th><th></th></tr></thead>
+          <thead><tr><th>Ay</th><th class="num">Aylık %</th><th class="num">Kümülatif</th></tr></thead>
           <tbody></tbody>
         </table>
       </div>

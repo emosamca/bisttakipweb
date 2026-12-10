@@ -8,6 +8,7 @@ const repo = require('./repo');
 const yahoo = require('./yahoo');
 const binance = require('./binance');
 const tefas = require('./tefas');
+const evds = require('./evds');
 const clock = require('./clock');
 const log = require('./log');
 const { sleep } = require('./http');
@@ -277,7 +278,22 @@ async function onNewFund(code) {
   }
 }
 
+// ---- Aylik enflasyon (TUFE, EVDS) ----
+// TUIK ayin 3'unde (tatilse sonraki is gunu) aciklar; tarih hesabi yerine birkac
+// saatte bir sorulur, yeni ay yayinlaninca ilk turda yazilir.
+function startTufe() {
+  const c = config.tufe;
+  every('TUFE', c.intervalSeconds, null, async () => {
+    const rates = await evds.getMonthlyRates(c.series, c.startYm);
+    const changed = await repo.upsertTufe(rates);
+    const last = rates[rates.length - 1];
+    if (changed) log.info(`[TUFE] ${changed} ay yazildi/guncellendi (son: ${last.ym} %${last.rate}).`);
+    else log.debug(`[TUFE] degisiklik yok (son: ${last ? last.ym : '-'}).`);
+  });
+}
+
 module.exports = {
+  startTufe,
   startMarket,
   startFx,
   startMetals,

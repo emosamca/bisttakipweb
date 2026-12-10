@@ -4762,7 +4762,7 @@ function renderFund(d) {
   } else {
     $('fCardReal').textContent = '—';
     $('fCardReal').className = 'card-value';
-    $('fCardRealSub').textContent = d.hasTufe ? '' : 'TÜFE girilmemiş';
+    $('fCardRealSub').textContent = d.hasTufe ? '' : 'TÜFE verisi yok';
   }
   if (d.vsUsdPct != null) {
     const upos = d.vsUsdPct >= 0;
@@ -4885,10 +4885,8 @@ function renderFundMonthly(series) {
     .join('');
 }
 
-// ---- TÜFE girişi ----
+// ---- Enflasyon (TÜFE): EVDS'den otomatik, salt okunur ----
 async function openTufe() {
-  $('tufeForm').reset();
-  $('tfError').classList.add('hidden');
   await tufeLoad();
   openModal('tufeModal');
 }
@@ -4898,7 +4896,7 @@ async function tufeLoad() {
   const rows = await api('/api/tufe'); // ym ascending
   const tb = $('tufeTable').querySelector('tbody');
   if (!rows.length) {
-    tb.innerHTML = '<tr class="empty-row"><td colspan="4">Kayıt yok</td></tr>';
+    tb.innerHTML = '<tr class="empty-row"><td colspan="3">Henüz veri yok (EVDS_API_KEY tanımlı mı?)</td></tr>';
     return;
   }
   let cum = 1;
@@ -4915,31 +4913,10 @@ async function tufeLoad() {
         <td>${r.ym}</td>
         <td class="num ${r.rate >= 0 ? 'pos' : 'neg'}">${r.rate >= 0 ? '+' : ''}${num(r.rate)}</td>
         <td class="num">${((r.cum - 1) * 100).toFixed(2)}%</td>
-        <td><button class="del-btn" data-del-tf="${r.ym}" title="Sil">🗑</button></td>
       </tr>`
     )
     .join('');
-  tb.querySelectorAll('[data-del-tf]').forEach((b) =>
-    b.addEventListener('click', async () => {
-      await api(`/api/tufe/${b.dataset.delTf}`, { method: 'DELETE' });
-      tufeLoad();
-    })
-  );
 }
-
-$('tufeForm').addEventListener('submit', async (e) => {
-  e.preventDefault();
-  const err = $('tfError');
-  err.classList.add('hidden');
-  try {
-    await api('/api/tufe', { method: 'PUT', body: JSON.stringify({ ym: $('tfYm').value, rate: $('tfRate').value }) });
-    $('tufeForm').reset();
-    tufeLoad();
-  } catch (e2) {
-    err.textContent = e2.message;
-    err.classList.remove('hidden');
-  }
-});
 
 // ---- Baslangic: oturum kontrolu ----
 (async () => {

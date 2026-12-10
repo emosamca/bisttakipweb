@@ -341,7 +341,7 @@ CREATE TABLE IF NOT EXISTS telegram_settings (
   updated_at     TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
--- Aylik enflasyon orani % (ORTAK; kullanici manuel girer). Fon-enflasyon kiyasi icin.
+-- Aylik enflasyon orani % (ORTAK; TCMB EVDS ile otomatik, pricefeed/evds.js). Fon-enflasyon kiyasi icin.
 -- Kumulatif carpan kod tarafinda her ay (1+rate/100) ile hesaplanir.
 CREATE TABLE IF NOT EXISTS tufe (
   ym          TEXT PRIMARY KEY,                 -- 'YYYY-MM'
