@@ -25,6 +25,7 @@ const achievements = require('./achievements');
 const fund = require('./fund');
 const fundsportfolio = require('./fundsportfolio');
 const pricefeed = require('./pricefeed');
+const dividendalerts = require('./dividendalerts');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -3439,6 +3440,7 @@ async function ensureDefaultUser() {
     setInterval(dailyTick, 60 * 1000);
     // Fiyat okuyucu (PRICE_FEED_ENABLED=true ise; eski .NET servisinin yerine)
     await pricefeed.start().catch((e) => console.error('Fiyat okuyucu baslatilamadi:', e.message));
+    dividendalerts.start(); // KAP temettu bildirimleri (DIVIDEND_ALERTS_ENABLED=true ise)
     const gunler = ['Pazar', 'Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi'];
     console.log(`Telegram bot ${telegram.configured() ? 'aktif' : 'KAPALI (BOT_TOKEN yok)'}; gunluk ozet ${SUMMARY_HOUR}:00, haftalik ozet ${gunler[WEEKLY_DAY]} ${SUMMARY_HOUR}:00`);
     startServers();

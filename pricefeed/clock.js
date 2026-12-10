@@ -64,4 +64,4 @@ function msUntilNext(timeZone, hhmm) {
   return Math.max(60, diff) * 1000;
 }
 
-module.exports = { isOpen, dateInZone, todayInZone, msUntilNext };
+module.exports = { isOpen, dateInZone, todayInZone, msUntilNext, localParts };

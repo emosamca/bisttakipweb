@@ -351,6 +351,31 @@ CREATE TABLE IF NOT EXISTS tufe (
 
 -- TCMB agirlikli ortalama fonlama maliyeti (yillik %, is gunu; EVDS TP.APIFON4).
 -- Fon sayfasinda "faizde dursaydi" kiyasi icin; gunluk (1+oran/36500) ile birikir.
+-- KAP kar payi (temettu) bildirimleri (ORTAK; pricefeed/kap.js + dividendalerts.js).
+-- Her bildirim bir kez okunur; taksitler kap_dividends'e yazilir. Tarih/tutar
+-- olmayan bildirimler de (or. sadece YK karari) tekrar okunmasin diye kaydedilir.
+CREATE TABLE IF NOT EXISTS kap_dividend_disclosures (
+  disclosure_index BIGINT PRIMARY KEY,
+  symbol           TEXT NOT NULL,
+  published_at     TIMESTAMP NOT NULL,              -- KAP yayin zamani (TR saati)
+  summary          TEXT,
+  installments     INT NOT NULL DEFAULT 0,          -- ayristirilan taksit sayisi
+  fetched_at       TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS kap_dividends (
+  disclosure_index BIGINT NOT NULL REFERENCES kap_dividend_disclosures(disclosure_index) ON DELETE CASCADE,
+  symbol           TEXT NOT NULL,
+  installment      INT NOT NULL,
+  ex_date          DATE,                            -- hak kullanim tarihi (kesinlesen, yoksa teklif)
+  is_final         BOOLEAN NOT NULL DEFAULT false,  -- hak kullanim tarihi kesinlesti mi
+  payment_date     DATE,
+  gross            NUMERIC(18,8) NOT NULL,          -- 1 pay basina brut TL
+  net              NUMERIC(18,8),                   -- 1 pay basina net TL (stopaj sonrasi)
+  withholding      NUMERIC(6,2),                    -- stopaj %
+  PRIMARY KEY (disclosure_index, symbol, installment)
+);
+CREATE INDEX IF NOT EXISTS kap_dividends_symbol_idx ON kap_dividends(symbol);
+
 CREATE TABLE IF NOT EXISTS funding_rates (
   date        DATE PRIMARY KEY,
   rate        NUMERIC(10,4) NOT NULL,

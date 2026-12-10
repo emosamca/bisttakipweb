@@ -190,6 +190,32 @@ Aynı anahtarla TCMB **ağırlıklı ortalama fonlama maliyeti** (`TP.APIFON4`, 
 mor "Faiz" çizgisi, paranın başlangıçta bu faize konsaydı ne olacağını gösterir:
 her takvim günü o günün (tatilde son iş gününün) oranıyla `×(1+oran/36500)` birikir.
 
+### Temettü bildirimleri (KAP → Telegram + e-posta)
+
+`dividendalerts.js`, elde tutulan hisselerin KAP'taki "Kâr Payı Dağıtım İşlemlerine
+İlişkin Bildirim"lerini 2 saatte bir okur (`pricefeed/kap.js`; tablolar
+`kap_dividend_disclosures`, `kap_dividends`) ve hissesi olan kullanıcılara hem
+Telegram'dan hem e-postadan üç anda mesaj gönderir:
+
+| Ne zaman | Mesaj | Adet |
+|---|---|---|
+| Yeni KAP bildirimi (öneri, genel kurul onayı, tarih açıklaması) | Duyuru | Güncel adet |
+| Hak kullanımdan önceki iş günü, 09:00 sonrası | "Yarın hak kullanım; bugün elinizde olmalı" | Güncel adet |
+| Ödeme günü, 09:00 sonrası | Ödeme | Hak kullanım öncesi adet |
+
+Her mesajda pay başına brüt + net (stopajlı) tutar ve adede göre toplam net yazar.
+Gönderilenler `app_state`'te işaretlenir, tekrar gitmez. Mesaj attığı için
+varsayılan kapalıdır (yerelde canlı DB ile çalışırken çift mesaj gitmesin); sunucuda:
+
+```
+DIVIDEND_ALERTS_ENABLED=true
+# DIVIDEND_SEND_HOUR=9                    # hatırlatma/ödeme mesaj saati
+# DIVIDEND_CHECK_INTERVAL_SECONDS=7200    # KAP kontrol sıklığı
+```
+
+> KAP'ın resmi API'si yoktur; sitenin kendi uçları okunur. Site değişirse logda
+> `[temettu]` hataları görünür ve mesaj gönderilmez.
+
 ## Hesaplama mantığı
 
 - **Nakit bakiye** = tüm nakit/temettü girişleri − tüm alım toplamları

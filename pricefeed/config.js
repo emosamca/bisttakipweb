@@ -108,6 +108,18 @@ module.exports = {
     fundingSeries: env.EVDS_FUNDING_SERIES || 'TP.APIFON4',
   },
 
+  // Temettu bildirimleri (KAP) + Telegram/e-posta mesajlari (dividendalerts.js).
+  // Mesaj gonderdigi icin varsayilan KAPALI: yerelde canli DB ile calisirken
+  // kullaniciya ikinci kez mesaj gitmesin. Sunucuda DIVIDEND_ALERTS_ENABLED=true.
+  dividends: {
+    enabled: bool(env.DIVIDEND_ALERTS_ENABLED, false),
+    intervalSeconds: num(env.DIVIDEND_CHECK_INTERVAL_SECONDS, 2 * 3600), // KAP kontrol sikligi
+    lookbackDays: 120,          // KAP'ta geriye bakilan gun
+    announceWithinDays: 3,      // bundan eski bildirimler icin "duyuru" mesaji atilmaz
+    sendHour: num(env.DIVIDEND_SEND_HOUR, 9), // hatirlatma/odeme mesajlari bu saatten sonra
+    detailDelayMs: 1000,        // bildirim sayfalari arasi bekleme (KAP'i yormamak icin)
+  },
+
   funds: {
     table: 'fund_prices',
     newFundChannel: 'fund_new',
