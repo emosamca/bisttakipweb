@@ -2292,23 +2292,62 @@ async function computeGenelTotals(userId) {
   return { b, u, m, c, cy, fnd, bist, us, metal, curr, crypto, cashTRY, binance, fund: fundVal, total, usdRate };
 }
 
+// Gunluk kiyas referansi: bugunden ONCEKI son snapshot
+async function getDailyBaseline(userId) {
+  const r = await db.query(
+    'SELECT * FROM portfolio_snapshots WHERE user_id=$1 AND snap_date < $2 ORDER BY snap_date DESC LIMIT 1',
+    [userId, localDateStr()]
+  );
+  return r.rows[0] || null;
+}
+
+// Toplam K/Z yuzdesi (parantez icinde, gunluk degisimin yaninda)
+function cumPctStr(profit, cost) {
+  if (profit == null || !(cost > 0)) return '';
+  const p = (profit / cost) * 100;
+  return ` (toplam K/Z ${p >= 0 ? '+' : '-'}%${Math.abs(p).toFixed(2)})`;
+}
+
 async function buildDailySummaryText(userId) {
   const g = await computeGenelTotals(userId);
   const d = new Date().toLocaleDateString('tr-TR');
   const usdStr = g.usdRate ? ` (≈ ${usdFmt(g.total / g.usdRate)})` : '';
+  const base = await getDailyBaseline(userId);
+  // Onceki gun snapshot'i yoksa eski gorunum (yalniz toplam K/Z %)
+  if (!base) {
+    return [
+      `📊 <b>Portföy Özeti</b> — ${d}`,
+      '',
+      `🏦 BIST: <b>${tlFmt(g.bist)}</b>${pctStr(g.b.totalProfit, g.b.totalCostBasis)}`,
+      `🇺🇸 ABD: <b>${tlFmt(g.us)}</b>${pctStr(g.u.totalProfitUSD, g.u.totalCostUSD)}`,
+      `🥇 Maden: <b>${tlFmt(g.metal)}</b>${pctStr(g.m.totalProfit, g.m.totalCost)}`,
+      `💱 Döviz: <b>${tlFmt(g.curr)}</b>${pctStr(g.c.totalProfit, g.c.totalCost)}`,
+      `🪙 Kripto: <b>${tlFmt(g.crypto)}</b>${pctStr(g.cy.totalProfitUSD, g.cy.totalCostUSD)}`,
+      `🟣 Fon: <b>${g.fund ? tlFmt(g.fund) : '—'}</b>${pctStr(g.fnd.totalProfit, g.fnd.totalCost)}`,
+      `💵 Nakit: <b>${tlFmt(g.cashTRY)}</b>`,
+      `🟡 Binance: <b>${g.binance ? tlFmt(g.binance) : '—'}</b>`,
+      '━━━━━━━━━━',
+      `💰 <b>Toplam Bütçe: ${tlFmt(g.total)}</b>${usdStr}`,
+    ].join('\n');
+  }
+  const r = await periodReturns(userId, base, g);
+  const budgetDelta = g.total - Number(base.total_try);
   return [
     `📊 <b>Portföy Özeti</b> — ${d}`,
+    `<i>Günlük değişim (para girişi hariç) · ${new Date(base.snap_date).toLocaleDateString('tr-TR')} → bugün</i>`,
     '',
-    `🏦 BIST: <b>${tlFmt(g.bist)}</b>${pctStr(g.b.totalProfit, g.b.totalCostBasis)}`,
-    `🇺🇸 ABD: <b>${tlFmt(g.us)}</b>${pctStr(g.u.totalProfitUSD, g.u.totalCostUSD)}`,
-    `🥇 Maden: <b>${tlFmt(g.metal)}</b>${pctStr(g.m.totalProfit, g.m.totalCost)}`,
-    `💱 Döviz: <b>${tlFmt(g.curr)}</b>${pctStr(g.c.totalProfit, g.c.totalCost)}`,
-    `🪙 Kripto: <b>${tlFmt(g.crypto)}</b>${pctStr(g.cy.totalProfitUSD, g.cy.totalCostUSD)}`,
-    `🟣 Fon: <b>${g.fund ? tlFmt(g.fund) : '—'}</b>${pctStr(g.fnd.totalProfit, g.fnd.totalCost)}`,
+    `🏦 BIST: <b>${tlFmt(g.bist)}</b>${retStr(r.bist)}${cumPctStr(g.b.totalProfit, g.b.totalCostBasis)}`,
+    `🇺🇸 ABD: <b>${tlFmt(g.us)}</b>${retStr(r.us)}${cumPctStr(g.u.totalProfitUSD, g.u.totalCostUSD)}`,
+    `🥇 Maden: <b>${tlFmt(g.metal)}</b>${retStr(r.metal)}${cumPctStr(g.m.totalProfit, g.m.totalCost)}`,
+    `💱 Döviz: <b>${tlFmt(g.curr)}</b>${retStr(r.currency)}${cumPctStr(g.c.totalProfit, g.c.totalCost)}`,
+    `🪙 Kripto: <b>${tlFmt(g.crypto)}</b>${retStr(r.crypto)}${cumPctStr(g.cy.totalProfitUSD, g.cy.totalCostUSD)}`,
+    `🟣 Fon: <b>${g.fund ? tlFmt(g.fund) : '—'}</b>${g.fund ? retStr(r.fund) : ''}${cumPctStr(g.fnd.totalProfit, g.fnd.totalCost)}`,
     `💵 Nakit: <b>${tlFmt(g.cashTRY)}</b>`,
     `🟡 Binance: <b>${g.binance ? tlFmt(g.binance) : '—'}</b>`,
     '━━━━━━━━━━',
     `💰 <b>Toplam Bütçe: ${tlFmt(g.total)}</b>${usdStr}`,
+    `   Günlük K/Z: <b>${signedTl(r.total.profit)}</b>${retStr(r.total)}`,
+    `   Bütçe değişimi: ${signedTl(budgetDelta)} (para girişi/çıkışı dahil)`,
   ].join('\n');
 }
 
@@ -2359,14 +2398,6 @@ async function getWeeklyBaseline(userId) {
   return r.rows[0] || null;
 }
 
-function deltaStr(cur, prev) {
-  const d = cur - Number(prev);
-  const pct = Number(prev) > 0 ? (d / Number(prev)) * 100 : null;
-  if (pct == null) return '';
-  const up = d >= 0;
-  return ` ${up ? '🟢' : '🔴'} ${up ? '+' : '-'}%${Math.abs(pct).toFixed(2)}`;
-}
-
 // Haftalik ozet metni. Yeterli gecmis yoksa null doner.
 async function buildWeeklySummaryText(userId) {
   const base = await getWeeklyBaseline(userId);
@@ -2376,23 +2407,24 @@ async function buildWeeklySummaryText(userId) {
   if (days < 1) return null; // bugunden baska veri yok
   const g = await computeGenelTotals(userId);
   const periodLabel = days >= 7 ? 'Bu hafta' : `Son ${days} gün`;
-  const totalDelta = g.total - Number(base.total_try);
-  const totalSign = totalDelta >= 0 ? '+' : '-';
+  const r = await periodReturns(userId, base, g);
+  const budgetDelta = g.total - Number(base.total_try);
   return [
     `📅 <b>Haftalık Özet</b> — ${new Date(today).toLocaleDateString('tr-TR')}`,
-    `<i>${periodLabel} (${new Date(base.snap_date).toLocaleDateString('tr-TR')} → bugün)</i>`,
+    `<i>${periodLabel} (${new Date(base.snap_date).toLocaleDateString('tr-TR')} → bugün) · para girişi hariç</i>`,
     '',
-    `🏦 BIST: <b>${tlFmt(g.bist)}</b>${deltaStr(g.bist, base.bist)}`,
-    `🇺🇸 ABD: <b>${tlFmt(g.us)}</b>${deltaStr(g.us, base.us)}`,
-    `🥇 Maden: <b>${tlFmt(g.metal)}</b>${deltaStr(g.metal, base.metal)}`,
-    `💱 Döviz: <b>${tlFmt(g.curr)}</b>${deltaStr(g.curr, base.currency)}`,
-    `🪙 Kripto: <b>${tlFmt(g.crypto)}</b>${deltaStr(g.crypto, base.crypto)}`,
-    `🟣 Fon: <b>${g.fund ? tlFmt(g.fund) : '—'}</b>${g.fund ? deltaStr(g.fund, base.fund || 0) : ''}`,
-    `💵 Nakit: <b>${tlFmt(g.cashTRY)}</b>${deltaStr(g.cashTRY, base.cash)}`,
-    `🟡 Binance: <b>${g.binance ? tlFmt(g.binance) : '—'}</b>${g.binance ? deltaStr(g.binance, base.binance) : ''}`,
+    `🏦 BIST: <b>${tlFmt(g.bist)}</b>${retStr(r.bist)}`,
+    `🇺🇸 ABD: <b>${tlFmt(g.us)}</b>${retStr(r.us)}`,
+    `🥇 Maden: <b>${tlFmt(g.metal)}</b>${retStr(r.metal)}`,
+    `💱 Döviz: <b>${tlFmt(g.curr)}</b>${retStr(r.currency)}`,
+    `🪙 Kripto: <b>${tlFmt(g.crypto)}</b>${retStr(r.crypto)}`,
+    `🟣 Fon: <b>${g.fund ? tlFmt(g.fund) : '—'}</b>${g.fund ? retStr(r.fund) : ''}`,
+    `💵 Nakit: <b>${tlFmt(g.cashTRY)}</b>`,
+    `🟡 Binance: <b>${g.binance ? tlFmt(g.binance) : '—'}</b>`,
     '━━━━━━━━━━',
-    `💰 <b>Toplam Bütçe: ${tlFmt(g.total)}</b>${deltaStr(g.total, base.total_try)}`,
-    `   Δ ${totalSign}${tlFmt(Math.abs(totalDelta))}`,
+    `💰 <b>Toplam Bütçe: ${tlFmt(g.total)}</b>`,
+    `   Haftalık K/Z: <b>${signedTl(r.total.profit)}</b>${retStr(r.total)}`,
+    `   Bütçe değişimi: ${signedTl(budgetDelta)} (para girişi/çıkışı dahil)`,
   ].join('\n');
 }
 
@@ -2420,18 +2452,18 @@ async function buildMonthlySummaryText(userId) {
   const g = await computeGenelTotals(userId);
   const monthLabel = new Date(today).toLocaleDateString('tr-TR', { month: 'long', year: 'numeric' });
 
-  // En iyi / en kotu varlik: ay basindan bugune yuzdesel degisim (baz > 0 olan siniflar)
+  // En iyi / en kotu varlik: para girisinden arindirilmis aylik getiri
+  const r = await periodReturns(userId, base, g);
   const classes = [
-    { name: 'BIST', emoji: '🏦', cur: g.bist, prev: Number(base.bist) },
-    { name: 'ABD', emoji: '🇺🇸', cur: g.us, prev: Number(base.us) },
-    { name: 'Maden', emoji: '🥇', cur: g.metal, prev: Number(base.metal) },
-    { name: 'Döviz', emoji: '💱', cur: g.curr, prev: Number(base.currency) },
-    { name: 'Kripto', emoji: '🪙', cur: g.crypto, prev: Number(base.crypto) },
-    { name: 'Fon', emoji: '🟣', cur: g.fund, prev: Number(base.fund) },
-    { name: 'Binance', emoji: '🟡', cur: g.binance, prev: Number(base.binance) },
+    { key: 'bist', name: 'BIST', emoji: '🏦' },
+    { key: 'us', name: 'ABD', emoji: '🇺🇸' },
+    { key: 'metal', name: 'Maden', emoji: '🥇' },
+    { key: 'currency', name: 'Döviz', emoji: '💱' },
+    { key: 'crypto', name: 'Kripto', emoji: '🪙' },
+    { key: 'fund', name: 'Fon', emoji: '🟣' },
   ]
-    .filter((c) => c.prev > 0)
-    .map((c) => ({ ...c, pct: ((c.cur - c.prev) / c.prev) * 100 }));
+    .filter((c) => r[c.key] && r[c.key].pct != null && isFinite(r[c.key].pct))
+    .map((c) => ({ ...c, pct: r[c.key].pct }));
   classes.sort((a, b) => b.pct - a.pct);
   const best = classes[0];
   const worst = classes.length > 1 ? classes[classes.length - 1] : null;
@@ -2463,23 +2495,23 @@ async function buildMonthlySummaryText(userId) {
   if (divUsd > 0) divParts.push(`$${divUsd.toLocaleString('tr-TR', { maximumFractionDigits: 2 })}`);
   const divTxt = divParts.length ? divParts.join(' + ') : 'yok';
 
-  const totalDelta = g.total - Number(base.total_try);
-  const totalSign = totalDelta >= 0 ? '+' : '-';
+  const budgetDelta = g.total - Number(base.total_try);
   return [
     `🗓 <b>Aylık Özet — ${monthLabel}</b>`,
-    `<i>${new Date(base.snap_date).toLocaleDateString('tr-TR')} → ${new Date(today).toLocaleDateString('tr-TR')}</i>`,
+    `<i>${new Date(base.snap_date).toLocaleDateString('tr-TR')} → ${new Date(today).toLocaleDateString('tr-TR')} · para girişi hariç</i>`,
     '',
-    `🏦 BIST: <b>${tlFmt(g.bist)}</b>${deltaStr(g.bist, base.bist)}`,
-    `🇺🇸 ABD: <b>${tlFmt(g.us)}</b>${deltaStr(g.us, base.us)}`,
-    `🥇 Maden: <b>${tlFmt(g.metal)}</b>${deltaStr(g.metal, base.metal)}`,
-    `💱 Döviz: <b>${tlFmt(g.curr)}</b>${deltaStr(g.curr, base.currency)}`,
-    `🪙 Kripto: <b>${tlFmt(g.crypto)}</b>${deltaStr(g.crypto, base.crypto)}`,
-    `🟣 Fon: <b>${g.fund ? tlFmt(g.fund) : '—'}</b>${g.fund ? deltaStr(g.fund, base.fund || 0) : ''}`,
-    `💵 Nakit: <b>${tlFmt(g.cashTRY)}</b>${deltaStr(g.cashTRY, base.cash)}`,
-    `🟡 Binance: <b>${g.binance ? tlFmt(g.binance) : '—'}</b>${g.binance ? deltaStr(g.binance, base.binance) : ''}`,
+    `🏦 BIST: <b>${tlFmt(g.bist)}</b>${retStr(r.bist)}`,
+    `🇺🇸 ABD: <b>${tlFmt(g.us)}</b>${retStr(r.us)}`,
+    `🥇 Maden: <b>${tlFmt(g.metal)}</b>${retStr(r.metal)}`,
+    `💱 Döviz: <b>${tlFmt(g.curr)}</b>${retStr(r.currency)}`,
+    `🪙 Kripto: <b>${tlFmt(g.crypto)}</b>${retStr(r.crypto)}`,
+    `🟣 Fon: <b>${g.fund ? tlFmt(g.fund) : '—'}</b>${g.fund ? retStr(r.fund) : ''}`,
+    `💵 Nakit: <b>${tlFmt(g.cashTRY)}</b>`,
+    `🟡 Binance: <b>${g.binance ? tlFmt(g.binance) : '—'}</b>`,
     '━━━━━━━━━━',
-    `💰 <b>Toplam Bütçe: ${tlFmt(g.total)}</b>${deltaStr(g.total, base.total_try)}`,
-    `   Δ ${totalSign}${tlFmt(Math.abs(totalDelta))}`,
+    `💰 <b>Toplam Bütçe: ${tlFmt(g.total)}</b>`,
+    `   Aylık K/Z: <b>${signedTl(r.total.profit)}</b>${retStr(r.total)}`,
+    `   Bütçe değişimi: ${signedTl(budgetDelta)} (para girişi/çıkışı dahil)`,
     '',
     best ? `🏆 En iyi: <b>${best.emoji} ${best.name}</b> (${pctTxt(best.pct)})` : null,
     worst ? `🐢 En kötü: <b>${worst.emoji} ${worst.name}</b> (${pctTxt(worst.pct)})` : null,
@@ -2533,6 +2565,104 @@ function cumWalker(rows) {
   };
 }
 
+// Maliyeti izlenebilen varlik siniflari (Nakit ve Binance'in alim gecmisi yok)
+const CLASS_KEYS = ['bist', 'us', 'metal', 'currency', 'crypto', 'fund'];
+
+// Bir snapshot (ya da ayni sekildeki bugunku toplamlar) + o tarihe kadarki
+// kumulatif maliyetlerden sinif bazinda deger/maliyet. v/c TL; ABD ve Kripto
+// icin ayrica USD bazli vUsd/cUsd. BIST snapshot'i nakit DAHIL tutar; burada cikarilir.
+// c: { bistBuy, bistDiv, bistIn, usUsd, usTry, metal, curr, cryptoUsd, fund }
+function classState(s, c) {
+  const rate = Number(s.usd_rate) > 0 ? Number(s.usd_rate) : null;
+  const bistCash = c.bistIn - c.bistBuy;
+  const usV = Number(s.us) || 0;
+  const cyV = Number(s.crypto) || 0;
+  return {
+    rate,
+    bist: { v: (Number(s.bist) || 0) - bistCash, c: c.bistBuy - c.bistDiv },
+    us: { v: usV, c: c.usTry, vUsd: rate ? usV / rate : 0, cUsd: c.usUsd },
+    metal: { v: Number(s.metal) || 0, c: c.metal },
+    currency: { v: Number(s.currency) || 0, c: c.curr },
+    crypto: { v: cyV, c: rate ? c.cryptoUsd * rate : 0, vUsd: rate ? cyV / rate : 0, cUsd: c.cryptoUsd },
+    fund: { v: Number(s.fund) || 0, c: c.fund },
+  };
+}
+
+// Verilen tarihe (dahil) kadarki kumulatif maliyetler — /api/snapshots/pct ile ayni tanim
+async function costsAt(userId, date) {
+  const r = (
+    await db.query(
+      `SELECT
+         (SELECT COALESCE(SUM(total),0) FROM purchases WHERE user_id=$1 AND trade_date <= $2) bist_buy,
+         (SELECT COALESCE(SUM(amount),0) FROM cash_movements
+           WHERE user_id=$1 AND kind='dividend' AND symbol IS NOT NULL AND move_date <= $2) bist_div,
+         (SELECT COALESCE(SUM(amount),0) FROM cash_movements WHERE user_id=$1 AND move_date <= $2) bist_in,
+         (SELECT COALESCE(SUM(total),0) FROM us_purchases WHERE user_id=$1 AND trade_date <= $2) us_usd,
+         (SELECT COALESCE(SUM(total * COALESCE(usdtry,0)),0) FROM us_purchases WHERE user_id=$1 AND trade_date <= $2) us_try,
+         (SELECT COALESCE(SUM(total),0) FROM metal_purchases WHERE user_id=$1 AND trade_date <= $2) metal,
+         (SELECT COALESCE(SUM(total),0) FROM currency_purchases WHERE user_id=$1 AND trade_date <= $2) curr,
+         (SELECT COALESCE(SUM(total),0) FROM crypto_purchases WHERE user_id=$1 AND trade_date <= $2) crypto_usd,
+         (SELECT COALESCE(SUM(total),0) FROM fund_purchases WHERE user_id=$1 AND trade_date <= $2) fund`,
+      [userId, date]
+    )
+  ).rows[0];
+  return {
+    bistBuy: Number(r.bist_buy), bistDiv: Number(r.bist_div), bistIn: Number(r.bist_in),
+    usUsd: Number(r.us_usd), usTry: Number(r.us_try),
+    metal: Number(r.metal), curr: Number(r.curr), cryptoUsd: Number(r.crypto_usd), fund: Number(r.fund),
+  };
+}
+
+// computeGenelTotals sonucunu snapshot satiri sekline cevir
+function snapFromTotals(g) {
+  return { bist: g.bist, us: g.us, metal: g.metal, currency: g.curr, crypto: g.crypto, fund: g.fund, usd_rate: g.usdRate };
+}
+
+// Donem getirisi (para girisinden arindirilmis):
+//   profit = (V1 - C1) - (V0 - C0)       -> donemde piyasadan gelen K/Z
+//   flow   = C1 - C0                     -> donemdeki net alim (yeni para)
+//   pct    = profit / (V0 + max(flow,0)) -> calisan sermayeye oran
+// Boylece 30.000 TL eklemek yuzdeyi degistirmez. ABD/Kripto sinif yuzdesi USD
+// bazli (kartlarla ayni); Toplam TL bazli agregasyon (Nakit/Binance haric).
+async function periodReturns(userId, baseSnap, g) {
+  const today = localDateStr();
+  const [c0, c1] = await Promise.all([costsAt(userId, String(baseSnap.snap_date).slice(0, 10)), costsAt(userId, today)]);
+  const s0 = classState(baseSnap, c0);
+  const s1 = classState(snapFromTotals(g), c1);
+  const calc = (v0, c0_, v1, c1_) => {
+    const profit = (v1 - c1_) - (v0 - c0_);
+    const flow = c1_ - c0_;
+    const denom = v0 + Math.max(flow, 0);
+    return { profit, flow, denom, pct: denom > 0 ? (profit / denom) * 100 : null };
+  };
+  const out = {};
+  let tProfit = 0, tDenom = 0;
+  for (const k of CLASS_KEYS) {
+    const a = s0[k], b = s1[k];
+    const active = a.v > 0 || b.v > 0;
+    if (!active) { out[k] = null; continue; }
+    // Kripto TL maliyeti o gunun kuruyla cevrilir; kur farki "akis" sayilmasin diye
+    // iki ucu da ayni (bugunku) kurla cevir. ABD maliyeti zaten alim gunu kuruyla TL.
+    const fx = s1.rate || s0.rate || 0;
+    const tl = k === 'crypto' ? calc(a.v, a.cUsd * fx, b.v, b.cUsd * fx) : calc(a.v, a.c, b.v, b.c);
+    tProfit += tl.profit;
+    tDenom += tl.denom;
+    let r = tl;
+    if ((k === 'us' || k === 'crypto') && s0.rate && s1.rate) r = calc(a.vUsd, a.cUsd, b.vUsd, b.cUsd);
+    out[k] = { pct: r.pct, profit: tl.profit };
+  }
+  out.total = { pct: tDenom > 0 ? (tProfit / tDenom) * 100 : null, profit: tProfit };
+  return out;
+}
+
+function retStr(r) {
+  if (!r || r.pct == null || !isFinite(r.pct)) return '';
+  const up = r.pct >= 0;
+  return ` ${up ? '🟢' : '🔴'} ${up ? '+' : '-'}%${Math.abs(r.pct).toFixed(2)}`;
+}
+
+const signedTl = (n) => `${n >= 0 ? '+' : '-'}${tlFmt(Math.abs(n))}`;
+
 app.get('/api/snapshots/pct', requireAuth, async (req, res) => {
   const uid = req.session.userId;
   const byDate = (sql) => db.query(sql, [uid]).then((r) => r.rows);
@@ -2566,43 +2696,27 @@ app.get('/api/snapshots/pct', requireAuth, async (req, res) => {
 
     const out = snaps.map((s) => {
       const date = String(s.snap_date).slice(0, 10);
-      const rate = Number(s.usd_rate) > 0 ? Number(s.usd_rate) : null;
-
-      // BIST snapshot'i nakit DAHIL tutar; yuzde icin nakit cikarilir
-      const bistBought = wBistBuy(date);
-      const bistCash = wBistIn(date) - bistBought;
-      const bistVal = Number(s.bist) - bistCash;
-      const bistCost = bistBought - wBistDiv(date);
-
-      const usCostUsd = wUsUsd(date), usCostTry = wUsTry(date);
-      const usVal = Number(s.us);
-      const usValUsd = rate ? usVal / rate : 0;
-
-      const metalVal = Number(s.metal), metalCost = wMetal(date);
-      const currVal = Number(s.currency), currCost = wCurr(date);
-      const cryptoVal = Number(s.crypto), cryptoCostUsd = wCrypto(date);
-      const cryptoValUsd = rate ? cryptoVal / rate : 0;
-      const cryptoCostTry = rate ? cryptoCostUsd * rate : 0;
-      const fundVal = Number(s.fund), fundCost = wFund(date);
+      const st = classState(s, {
+        bistBuy: wBistBuy(date), bistDiv: wBistDiv(date), bistIn: wBistIn(date),
+        usUsd: wUsUsd(date), usTry: wUsTry(date),
+        metal: wMetal(date), curr: wCurr(date), cryptoUsd: wCrypto(date), fund: wFund(date),
+      });
 
       // Toplam: TL bazinda agregasyon (Genel sekmesindeki addAgg ile ayni)
       let aggProfit = 0, aggCost = 0, aggValue = 0;
-      const addAgg = (v, c) => { if (v > 0 && c > 0) { aggProfit += v - c; aggCost += c; aggValue += v; } };
-      addAgg(bistVal, bistCost);
-      addAgg(usVal, usCostTry);
-      addAgg(metalVal, metalCost);
-      addAgg(currVal, currCost);
-      addAgg(cryptoVal, cryptoCostTry);
-      addAgg(fundVal, fundCost);
+      for (const k of CLASS_KEYS) {
+        const v = st[k].v, c = st[k].c;
+        if (v > 0 && c > 0) { aggProfit += v - c; aggCost += c; aggValue += v; }
+      }
 
       return {
         date,
-        bist: pct(bistVal, bistCost),
-        us: pct(usValUsd, usCostUsd),
-        metal: pct(metalVal, metalCost),
-        currency: pct(currVal, currCost),
-        crypto: pct(cryptoValUsd, cryptoCostUsd),
-        fund: pct(fundVal, fundCost),
+        bist: pct(st.bist.v, st.bist.c),
+        us: pct(st.us.vUsd, st.us.cUsd),
+        metal: pct(st.metal.v, st.metal.c),
+        currency: pct(st.currency.v, st.currency.c),
+        crypto: pct(st.crypto.vUsd, st.crypto.cUsd),
+        fund: pct(st.fund.v, st.fund.c),
         total: aggCost > 0 ? (aggProfit / aggCost) * 100 : null,
         totalValue: aggCost > 0 ? aggValue : null,
       };
@@ -2777,12 +2891,9 @@ async function buildAchvContext(userId) {
       [userId]
     )
   ).rows[0];
-  const yest = await db.query(
-    'SELECT total_try FROM portfolio_snapshots WHERE user_id=$1 AND snap_date < $2 ORDER BY snap_date DESC LIMIT 1',
-    [userId, localDateStr()]
-  );
-  const prev = yest.rows.length ? Number(yest.rows[0].total_try) : null;
-  const dailyChangePct = prev && prev > 0 ? ((g.total - prev) / prev) * 100 : null;
+  // Gunluk degisim para girisinden arindirilmis (para eklemek "Roket" acmasin)
+  const yest = await getDailyBaseline(userId);
+  const dailyChangePct = yest ? (await periodReturns(userId, yest, g)).total.pct : null;
   return {
     totalTRY: g.total,
     totalUSD: g.usdRate ? g.total / g.usdRate : null,
