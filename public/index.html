@@ -133,17 +133,18 @@
 
       <div id="genelDash">
       <section class="cards">
+        <div class="card highlight">
+          <div class="card-label">Toplam Bütçe</div>
+          <div class="card-value" id="genTotal">—</div>
+          <div class="card-sub" id="genTotalUsd"></div>
+          <div class="card-sub" id="genTotalPct"></div>
+          <div class="card-spark" id="spkTotal"></div>
+        </div>
         <div class="card clickable" data-goto="bist" title="BIST Dashboard'a git">
           <div class="card-label">BIST Toplam Varlık (Nakit + Hisse)</div>
           <div class="card-value" id="genBist">—</div>
           <div class="card-sub" id="genBistPct"></div>
           <div class="card-spark" id="spkBist"></div>
-        </div>
-        <div class="card clickable" data-goto="us" title="ABD Dashboard'a git">
-          <div class="card-label">ABD Güncel Değer (TL)</div>
-          <div class="card-value" id="genUs">—</div>
-          <div class="card-sub" id="genUsPct"></div>
-          <div class="card-spark" id="spkUs"></div>
         </div>
         <div class="card clickable" data-goto="metal" title="Kıymetli Maden'e git">
           <div class="card-label">Kıymetli Maden Değeri (TL)</div>
@@ -163,12 +164,6 @@
           <div class="card-sub" id="genCryptoPct"></div>
           <div class="card-spark" id="spkCrypto"></div>
         </div>
-        <div class="card clickable" data-goto="funds" title="Fon'a git">
-          <div class="card-label">Fon Değeri (TL)</div>
-          <div class="card-value" id="genFunds">—</div>
-          <div class="card-sub" id="genFundsPct"></div>
-          <div class="card-spark" id="spkFunds"></div>
-        </div>
         <div class="card clickable" id="genCashCard" title="Nakit Düzenleme">
           <div class="card-label">Nakit (TL Karşılığı)</div>
           <div class="card-value" id="genCash">—</div>
@@ -180,12 +175,17 @@
           <div class="card-sub" id="genBinanceAt"></div>
           <div class="card-spark" id="spkBinance"></div>
         </div>
-        <div class="card highlight">
-          <div class="card-label">Toplam Bütçe</div>
-          <div class="card-value" id="genTotal">—</div>
-          <div class="card-sub" id="genTotalUsd"></div>
-          <div class="card-sub" id="genTotalPct"></div>
-          <div class="card-spark" id="spkTotal"></div>
+        <div class="card clickable" data-goto="us" title="ABD Dashboard'a git">
+          <div class="card-label">ABD Güncel Değer (TL)</div>
+          <div class="card-value" id="genUs">—</div>
+          <div class="card-sub" id="genUsPct"></div>
+          <div class="card-spark" id="spkUs"></div>
+        </div>
+        <div class="card clickable" data-goto="funds" title="Fon'a git">
+          <div class="card-label">Fon Değeri (TL)</div>
+          <div class="card-value" id="genFunds">—</div>
+          <div class="card-sub" id="genFundsPct"></div>
+          <div class="card-spark" id="spkFunds"></div>
         </div>
         <!-- Bilgi karti: Toplam Butce'ye, pastaya ve grafiklere DAHIL EDILMEZ -->
         <div class="card clickable" data-goto="temettu" title="Temettü sekmesine git">
