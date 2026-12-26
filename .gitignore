@@ -3,3 +3,5 @@ node_modules
 .env.test
 npm-debug.log
 .codegraph
+bisttakip.dump
+certs/
