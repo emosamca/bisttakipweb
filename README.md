@@ -62,10 +62,46 @@ npm run test:db       # canlı veritabanını yerel test veritabanına kopyalar
 npm run test:server   # uygulamayı http://localhost:3100 adresinde test verisiyle açar
 ```
 
+#### İlk kurulum (yeni bilgisayar)
+
+1. Node.js ve PostgreSQL 18'i kurun (Windows kurulumu `postgresql-x64-18` servisini
+   açar). Ardından `npm install` çalıştırın.
+2. `C:\Program Files\PostgreSQL\18\bin` klasörünü kullanıcı PATH'ine ekleyin ve
+   terminali / VS Code'u yeniden açın:
+
+   ```powershell
+   $bin = 'C:\Program Files\PostgreSQL\18\bin'
+   $p = [Environment]::GetEnvironmentVariable('Path','User')
+   [Environment]::SetEnvironmentVariable('Path', "$p;$bin", 'User')
+   ```
+
+3. Test kullanıcısını ve veritabanını oluşturun (`postgres` parolası kurulumda
+   verilen parola; `TEST_PAROLA` yerine yeni bir parola yazın):
+
+   ```powershell
+   psql -h 127.0.0.1 -U postgres -d postgres `
+     -c "CREATE ROLE bisttakip_test LOGIN PASSWORD 'TEST_PAROLA';" `
+     -c "CREATE DATABASE bisttakip_test OWNER bisttakip_test ENCODING 'UTF8' TEMPLATE template0;"
+   ```
+
+4. `.env.test` dosyasını aşağıdaki gibi oluşturun ve `DATABASE_URL`'e bu kullanıcıyı yazın.
+5. Veriyi yükleyin. Canlıya erişim varsa `npm run test:db` yeterli. Yoksa canlıdan
+   alınmış bir `pg_dump -Fc` dosyasını (ör. `bisttakip.dump`) geri yükleyin:
+
+   ```powershell
+   pg_restore -h 127.0.0.1 -U bisttakip_test -d bisttakip_test --no-owner --no-privileges --exit-on-error bisttakip.dump
+   ```
+
+   `--no-owner --no-privileges` nesneleri canlıdaki `postgres` yerine test
+   kullanıcısına verir. Böylece sonradan `npm run test:db` de bu veritabanında çalışır.
+6. `npm run test:server` ile açın.
+
+#### Ayarlar
+
 Ayarlar `.env.test` dosyasındadır (depoya girmez):
 
 ```
-DATABASE_URL=postgresql://postgres:PAROLA@127.0.0.1:5432/bisttakip_test
+DATABASE_URL=postgresql://bisttakip_test:TEST_PAROLA@127.0.0.1:5432/bisttakip_test
 PORT=3100
 SESSION_SECRET=...        # canlıdakinden farklı olsun
 DEFAULT_USER=...          # canlıdakiyle aynı
